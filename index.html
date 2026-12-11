@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oferty pracy i usługi — Szczecinek i okolice</title>
+<meta name="description" content="Lokalne zlecenia remontowe i budowlane ze Szczecinka i okolic do 30 km. Klienci dodają zlecenia z terminem, fachowcy składają oferty.">
+<link rel="stylesheet" href="/styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔨</text></svg>">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>🔨 Oferty pracy i usługi</h1>
+    <p class="sub">Szczecinek i okolice do 30 km — zlecenia z terminem, oferty fachowców</p>
+  </div>
+</header>
+
+<nav class="tabs wrap" aria-label="Główna nawigacja">
+  <button data-view="jobs" class="tab active">Zlecenia</button>
+  <button data-view="add-job" class="tab">Dodaj zlecenie</button>
+  <button data-view="services" class="tab">Fachowcy</button>
+  <button data-view="add-service" class="tab">Dodaj usługę</button>
+</nav>
+
+<main class="wrap">
+  <!-- LISTA ZLECEŃ -->
+  <section id="view-jobs" class="view">
+    <div class="filters card">
+      <input id="f-q" type="search" placeholder="Szukaj, np. łazienka, dach…" aria-label="Szukaj">
+      <select id="f-category" aria-label="Kategoria"><option value="">Wszystkie kategorie</option></select>
+      <input id="f-town" type="text" placeholder="Miejscowość" aria-label="Miejscowość">
+      <select id="f-sort" aria-label="Sortowanie">
+        <option value="deadline">Najbliższy termin</option>
+        <option value="newest">Najnowsze</option>
+        <option value="budget">Najwyższy budżet</option>
+      </select>
+      <label class="check"><input id="f-hide-expired" type="checkbox" checked> Ukryj po terminie</label>
+    </div>
+    <div id="jobs-list" class="list"></div>
+    <p id="jobs-empty" class="empty" hidden>Brak zleceń dla wybranych filtrów. Dodaj pierwsze zlecenie przyciskiem „Dodaj zlecenie”.</p>
+  </section>
+
+  <!-- SZCZEGÓŁY ZLECENIA -->
+  <section id="view-job" class="view" hidden>
+    <button id="back-jobs" class="link-btn">← Wróć do listy</button>
+    <div id="job-detail"></div>
+    <h2>Oferty fachowców</h2>
+    <div id="offers-list" class="list"></div>
+    <p id="offers-empty" class="empty" hidden>Nie ma jeszcze ofert. Bądź pierwszy!</p>
+
+    <form id="offer-form" class="card form">
+      <h3>Złóż ofertę</h3>
+      <label>Imię / nazwa firmy *<input name="name" required minlength="2" maxlength="80"></label>
+      <label>Telefon *<input name="phone" required inputmode="tel" placeholder="np. 600 100 200"></label>
+      <label>Cena za całość (zł) *<input name="price" required type="number" min="1" max="10000000" step="1"></label>
+      <label>Mogę zacząć od *<input name="start_date" required type="date"></label>
+      <label>Wiadomość<textarea name="message" maxlength="1000" rows="3" placeholder="Co zawiera cena, doświadczenie, gwarancja…"></textarea></label>
+      <input name="website" class="honeypot" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <button class="primary" type="submit">Wyślij ofertę</button>
+      <p class="form-msg" role="status"></p>
+    </form>
+
+    <form id="manage-form" class="card form">
+      <h3>Jesteś właścicielem zlecenia?</h3>
+      <p class="hint">Wpisz kod zarządzania otrzymany przy dodawaniu zlecenia, aby wybrać ofertę albo zmienić status.</p>
+      <label>Kod zarządzania<input name="manage_code" placeholder="np. AB3D-EF5G" autocomplete="off"></label>
+      <div class="row">
+        <button type="button" id="btn-close-job">Zamknij zlecenie</button>
+        <button type="button" id="btn-reopen-job">Otwórz ponownie</button>
+      </div>
+      <p class="hint">Aby wybrać ofertę, wpisz kod i kliknij „Wybierz tę ofertę” przy wybranej ofercie powyżej.</p>
+      <p class="form-msg" role="status"></p>
+    </form>
+  </section>
+
+  <!-- DODAJ ZLECENIE -->
+  <section id="view-add-job" class="view" hidden>
+    <form id="job-form" class="card form">
+      <h2>Dodaj zlecenie</h2>
+      <label>Tytuł *<input name="title" required minlength="5" maxlength="90" placeholder="np. Remont łazienki 4 m²"></label>
+      <label>Kategoria *<select name="category" required></select></label>
+      <label>Opis *<textarea name="description" required minlength="20" maxlength="2000" rows="5" placeholder="Zakres prac, metraż, materiały po czyjej stronie…"></textarea></label>
+      <label>Miejscowość *<input name="town" required minlength="2" maxlength="60" list="towns" placeholder="np. Szczecinek"></label>
+      <datalist id="towns"></datalist>
+      <div class="row">
+        <label>Budżet od (zł)<input name="budget_min" type="number" min="0" max="10000000" step="50"></label>
+        <label>Budżet do (zł)<input name="budget_max" type="number" min="0" max="10000000" step="50"></label>
+      </div>
+      <label>Termin zakończenia / realizacji *<input name="deadline" required type="date"></label>
+      <label>Twoje imię *<input name="contact_name" required minlength="2" maxlength="60"></label>
+      <label>Telefon *<input name="phone" required inputmode="tel" placeholder="np. 600 100 200"></label>
+      <p class="hint">Telefon nie jest widoczny publicznie wprost — pokaże się dopiero po kliknięciu „Pokaż telefon”.</p>
+      <input name="website" class="honeypot" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <button class="primary" type="submit">Opublikuj zlecenie</button>
+      <p class="form-msg" role="status"></p>
+      <div id="manage-code-box" class="code-box" hidden>
+        <strong>Zapisz swój kod zarządzania:</strong>
+        <div id="manage-code" class="code"></div>
+        <p class="hint">Kod pokazuje się tylko raz. Bez niego nie wybierzesz oferty ani nie zamkniesz zlecenia. Zrób zrzut ekranu.</p>
+        <button type="button" id="goto-job" class="primary">Przejdź do zlecenia</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- FACHOWCY -->
+  <section id="view-services" class="view" hidden>
+    <div class="filters card">
+      <select id="s-category" aria-label="Kategoria"><option value="">Wszystkie kategorie</option></select>
+      <input id="s-town" type="text" placeholder="Miejscowość" aria-label="Miejscowość">
+    </div>
+    <div id="services-list" class="list"></div>
+    <p id="services-empty" class="empty" hidden>Brak usług dla wybranych filtrów.</p>
+  </section>
+
+  <!-- DODAJ USŁUGĘ -->
+  <section id="view-add-service" class="view" hidden>
+    <form id="service-form" class="card form">
+      <h2>Dodaj swoją usługę</h2>
+      <label>Imię / nazwa firmy *<input name="name" required minlength="2" maxlength="80"></label>
+      <label>Kategoria *<select name="category" required></select></label>
+      <label>Opis usług *<textarea name="description" required minlength="10" maxlength="1000" rows="4" placeholder="Co robisz, doświadczenie…"></textarea></label>
+      <label>Miejscowość *<input name="town" required minlength="2" maxlength="60" list="towns"></label>
+      <label>Zasięg dojazdu (km)<input name="range_km" type="number" min="1" max="200" value="30"></label>
+      <label>Wolny termin od<input name="available_from" type="date"></label>
+      <label>Telefon *<input name="phone" required inputmode="tel" placeholder="np. 600 100 200"></label>
+      <input name="website" class="honeypot" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <button class="primary" type="submit">Opublikuj usługę</button>
+      <p class="form-msg" role="status"></p>
+    </form>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  <p>Oferty pracy i usługi — Szczecinek i okolice. Zlecenia i oferty dodają użytkownicy; zawsze ustal zakres i cenę przed rozpoczęciem prac.</p>
+</footer>
+
+<script src="/app.js"></script>
+</body>
+</html>
