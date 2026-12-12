@@ -60,8 +60,14 @@ const SCHEMA_STATEMENTS = [
     range_km INTEGER NOT NULL DEFAULT 30,
     available_from TEXT,
     phone TEXT NOT NULL,
+    manage_salt TEXT,
+    manage_hash TEXT,
     created_at TEXT NOT NULL DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'))
   )`,
+  // Migracja istniejącej bazy produkcyjnej (usługi dodane przed kodami
+  // zarządzania mają NULL i nie da się ich kasować kodem).
+  'ALTER TABLE services ADD COLUMN IF NOT EXISTS manage_salt TEXT',
+  'ALTER TABLE services ADD COLUMN IF NOT EXISTS manage_hash TEXT',
   'CREATE INDEX IF NOT EXISTS idx_jobs_deadline ON jobs(deadline)',
   'CREATE INDEX IF NOT EXISTS idx_offers_job ON offers(job_id)',
 ];
@@ -131,14 +137,22 @@ async function hashCode(code, salt) {
   const digest = await crypto.subtle.digest('SHA-256', data);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
-async function codeMatches(job, code) {
-  if (!code || typeof code !== 'string') return false;
-  const a = await hashCode(code, job.manage_salt);
-  const b = String(job.manage_hash);
+async function codeMatches(row, code) {
+  if (!code || typeof code !== 'string' || !row.manage_salt || !row.manage_hash) return false;
+  const a = await hashCode(code, row.manage_salt);
+  const b = String(row.manage_hash);
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
+}
+async function requireManageCode(row, code) {
+  if (!row.manage_hash) {
+    throw new ApiError(403, 'To ogłoszenie dodano przed wprowadzeniem kodów zarządzania, więc nie da się go usunąć kodem. Zgłoś je administratorowi strony.');
+  }
+  if (!(await codeMatches(row, code))) {
+    throw new ApiError(403, 'Nieprawidłowy kod zarządzania.');
+  }
 }
 
 // ---------- Walidacja (komunikaty po polsku, jak w server.js) ----------
@@ -389,9 +403,7 @@ export function createApp({ query }) {
       const body = await readBody(request);
       const job = await getJob(Number(chooseMatch[1]));
       if (!job) throw new ApiError(404, 'Nie znaleziono zlecenia.');
-      if (!(await codeMatches(job, body.manage_code))) {
-        throw new ApiError(403, 'Nieprawidłowy kod zarządzania.');
-      }
+      await requireManageCode(job, body.manage_code);
       const offer = (await query(
         'SELECT * FROM offers WHERE id = $1 AND job_id = $2',
         [Number(body.offer_id), job.id]))[0];
@@ -409,12 +421,24 @@ export function createApp({ query }) {
       const body = await readBody(request);
       const job = await getJob(Number(statusMatch[1]));
       if (!job) throw new ApiError(404, 'Nie znaleziono zlecenia.');
-      if (!(await codeMatches(job, body.manage_code))) {
-        throw new ApiError(403, 'Nieprawidłowy kod zarządzania.');
-      }
+      await requireManageCode(job, body.manage_code);
       if (!STATUSES.includes(body.status)) throw new ApiError(400, 'Nieprawidłowy status.');
       await query('UPDATE jobs SET status = $1 WHERE id = $2', [body.status, job.id]);
       return json(200, { ok: true, status: body.status });
+    }
+
+    // ----- Kasowanie zlecenia (kod zarządzania) -----
+    const jobDeleteMatch = path.match(/^\/api\/jobs\/(\d+)(?:\/delete)?$/);
+    if ((method === 'POST' && path.endsWith('/delete') && jobDeleteMatch)
+        || (method === 'DELETE' && jobDeleteMatch)) {
+      rateLimit(ip, 'manage', 30, 10 * 60 * 1000);
+      const body = await readBody(request);
+      const job = await getJob(Number(jobDeleteMatch[1]));
+      if (!job) throw new ApiError(404, 'Nie znaleziono zlecenia.');
+      await requireManageCode(job, body.manage_code);
+      await query('DELETE FROM offers WHERE job_id = $1', [job.id]);
+      await query('DELETE FROM jobs WHERE id = $1', [job.id]);
+      return json(200, { ok: true, deleted: true });
     }
 
     // ----- Fachowcy: lista i dodawanie usług -----
@@ -442,12 +466,14 @@ export function createApp({ query }) {
       const availableFrom = body.available_from
         ? reqDate(body, 'available_from', 'Wolny termin', { allowPast: true }) : null;
       const phone = reqPhone(body);
+      const code = generateManageCode();
+      const salt = randomSalt();
       const inserted = await query(`
-        INSERT INTO services (name, category, description, town, range_km, available_from, phone)
-        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-        [name, category, description, town, rangeKm, availableFrom, phone]);
+        INSERT INTO services (name, category, description, town, range_km, available_from, phone, manage_salt, manage_hash)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+        [name, category, description, town, rangeKm, availableFrom, phone, salt, await hashCode(code, salt)]);
       const row = (await query('SELECT * FROM services WHERE id = $1', [inserted[0].id]))[0];
-      return json(201, { service: publicService(row) });
+      return json(201, { service: publicService(row), manage_code: code });
     }
     const svcReveal = path.match(/^\/api\/services\/(\d+)\/reveal-phone$/);
     if (method === 'POST' && svcReveal) {
@@ -456,6 +482,17 @@ export function createApp({ query }) {
       const row = (await query('SELECT * FROM services WHERE id = $1', [Number(svcReveal[1])]))[0];
       if (!row) throw new ApiError(404, 'Nie znaleziono usługi.');
       return json(200, { phone: row.phone });
+    }
+    const svcDelete = path.match(/^\/api\/services\/(\d+)(?:\/delete)?$/);
+    if ((method === 'POST' && path.endsWith('/delete') && svcDelete)
+        || (method === 'DELETE' && svcDelete)) {
+      rateLimit(ip, 'manage', 30, 10 * 60 * 1000);
+      const body = await readBody(request);
+      const row = (await query('SELECT * FROM services WHERE id = $1', [Number(svcDelete[1])]))[0];
+      if (!row) throw new ApiError(404, 'Nie znaleziono usługi.');
+      await requireManageCode(row, body.manage_code);
+      await query('DELETE FROM services WHERE id = $1', [row.id]);
+      return json(200, { ok: true, deleted: true });
     }
 
     throw new ApiError(404, 'Nie znaleziono zasobu.');

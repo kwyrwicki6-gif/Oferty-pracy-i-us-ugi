@@ -69,10 +69,15 @@ function schemaSql(kind) {
     range_km INTEGER NOT NULL DEFAULT 30,
     available_from TEXT,
     phone TEXT NOT NULL,
+    manage_salt TEXT,
+    manage_hash TEXT,
     created_at ${createdAt}
   );
   CREATE INDEX IF NOT EXISTS idx_jobs_deadline ON jobs(deadline);
   CREATE INDEX IF NOT EXISTS idx_offers_job ON offers(job_id);
+  ${kind === 'postgres' ? `
+  ALTER TABLE services ADD COLUMN IF NOT EXISTS manage_salt TEXT;
+  ALTER TABLE services ADD COLUMN IF NOT EXISTS manage_hash TEXT;` : ''}
 `;
 }
 
@@ -134,6 +139,14 @@ async function createSqliteDatabase(databasePath) {
   const sqlite = new DatabaseSync(databasePath);
   sqlite.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   sqlite.exec(schemaSql('sqlite'));
+  // Migracja istniejącej bazy: SQLite nie ma ADD COLUMN IF NOT EXISTS,
+  // więc sprawdzamy kolumny przez PRAGMA i dokładamy brakujące.
+  const serviceColumns = sqlite.prepare('PRAGMA table_info(services)').all().map((c) => c.name);
+  for (const column of ['manage_salt', 'manage_hash']) {
+    if (!serviceColumns.includes(column)) {
+      sqlite.exec(`ALTER TABLE services ADD COLUMN ${column} TEXT`);
+    }
+  }
 
   return {
     kind: 'sqlite',

@@ -1,4 +1,4 @@
-# Wyniki testów — 12 grudnia 2026 (po dodaniu wersji Netlify)
+# Wyniki testów — 12 grudnia 2026 (po dodaniu kasowania ogłoszeń)
 
 Aplikacja działa w czterech wariantach: Node z `DATABASE_URL` → Postgres
 (Neon), Node bez `DATABASE_URL` → lokalny SQLite, Cloudflare Workers
@@ -12,7 +12,7 @@ weryfikacją antybotową; Netlify free karty nie wymaga.
 
 ## 1. Tryb SQLite (lokalnie): `npm test`
 
-Wynik: **6/6 testów jednostkowych + 22/22 testów smoke**.
+Wynik: **8/8 testów jednostkowych + 28/28 testów smoke**.
 
 Testy jednostkowe warstwy bazy (`test/db-unit.mjs`):
 
@@ -21,6 +21,8 @@ Testy jednostkowe warstwy bazy (`test/db-unit.mjs`):
 - ✓ schemat Postgres: identity + 3× `CREATE TABLE IF NOT EXISTS`
 - ✓ schemat SQLite: AUTOINCREMENT + 3 tabele
 - ✓ nieprawidłowy `DATABASE_URL` odrzucony bez ujawnienia wartości (×2)
+- ✓ schemat Postgres: migracja kolumn kodu usług (`ADD COLUMN IF NOT EXISTS`)
+- ✓ migracja istniejącej bazy SQLite dokłada kolumny kodu, stare ogłoszenie ma NULL
 
 Testy smoke (`test/smoke.mjs`, serwer na wolnym porcie, tymczasowa baza):
 
@@ -43,9 +45,11 @@ Testy smoke (`test/smoke.mjs`, serwer na wolnym porcie, tymczasowa baza):
 - ✓ zlecenie w realizacji, oferta oznaczona jako wybrana
 - ✓ oferta do zlecenia w realizacji odrzucona (409)
 - ✓ zamknięcie zlecenia kodem działa
-- ✓ dodanie usługi zwraca 201
+- ✓ dodanie usługi zwraca 201 i kod zarządzania
 - ✓ lista fachowców zawiera usługę z zamaskowanym telefonem
 - ✓ pokaż telefon fachowca działa
+- ✓ kasowanie usługi złym kodem odrzucone (403), dobrym działa, znika z listy
+- ✓ kasowanie zlecenia złym kodem odrzucone (403), dobrym działa (DELETE), potem 404
 
 ## 2. Tryb Postgres: `npm run test:postgres`
 
@@ -54,7 +58,7 @@ skompilowany do WebAssembly) wystawiony przez `pglite-socket` jako serwer
 TCP, do którego aplikacja łączy się normalnym sterownikiem `pg` — dokładnie
 tym samym kodem co przy Neonie (`DATABASE_URL` wskazuje lokalny adres).
 
-Wynik: **22/22** — ten sam zestaw co wyżej, z `health zgłasza bazę: postgres`.
+Wynik: **28/28** — ten sam zestaw co wyżej, z `health zgłasza bazę: postgres`.
 Potwierdza to m.in.: automatyczne utworzenie schematu w Postgresie
 (`CREATE TABLE IF NOT EXISTS`, klucze identity), `RETURNING id` przy
 wstawianiu, placeholdery `$1…`, wyszukiwanie `LOWER(...) LIKE`, konwersję
@@ -83,7 +87,7 @@ ten sam silnik co w `test:postgres`), pliki statyczne zastępuje mock
 bindingu `ASSETS`. Sprawdzana jest więc prawdziwa składnia Postgresa,
 a nie zachowanie mocka bazy.
 
-Wynik: **25/25**:
+Wynik: **32/32**:
 
 - ✓ strona główna z assets zwraca HTML, nieznana ścieżka oddaje stronę główną (SPA)
 - ✓ health zgłasza bazę postgres, meta zawiera kategorie i miejscowości
@@ -95,7 +99,9 @@ Wynik: **25/25**:
 - ✓ złożenie oferty 201, wybór złym kodem 403, dobrym kodem działa
   (hash kodu liczony Web Crypto — zgodny format z `server.js`)
 - ✓ oferta do zlecenia w realizacji odrzucona (409), zamknięcie kodem działa
-- ✓ dodanie usługi fachowca, lista z zamaskowanym telefonem, pokaż telefon
+- ✓ dodanie usługi fachowca 201 + kod zarządzania, lista z zamaskowanym telefonem, pokaż telefon
+- ✓ kasowanie usługi i zlecenia: zły kod 403, dobry działa, ogłoszenie znika
+- ✓ starej usługi bez kodu nie da się usunąć (403 + komunikat o administratorze)
 - ✓ rate limit reveal telefonu zwraca 429 po przekroczeniu limitu 30/h na IP
 
 Dodatkowo zweryfikowano narzędziami Cloudflare, bez konta i bez publikacji:
@@ -109,7 +115,7 @@ Dodatkowo zweryfikowano narzędziami Cloudflare, bez konta i bez publikacji:
   `/api/health` zwraca 500 z komunikatem „Błąd serwera. Spróbuj ponownie.”
   po polsku, bez wypisywania connection stringa.
 - **Brak regresji**: po dodaniu wersji Workers `npm test` nadal
-  6/6 + 22/22, a `npm run test:postgres` nadal 22/22.
+  8/8 + 28/28, a `npm run test:postgres` nadal 28/28.
 
 ## 4. Wersja Netlify Functions: `npm run test:netlify`
 
@@ -120,7 +126,7 @@ reużywa handlera `createApp` z `worker.mjs`. Składnia funkcji zgodna
 z aktualną dokumentacją Netlify (default export `(Request, context)
 => Response`, katalog `netlify/functions/`, `Netlify.env.get()`).
 
-Wynik: **25/25**:
+Wynik: **32/32**:
 
 - ✓ normalizacja ścieżki `/.netlify/functions/api/jobs` → `/api/jobs`
   (po przekierowaniu z `netlify.toml`), IP z `context.ip` trafia do
@@ -138,7 +144,9 @@ Wynik: **25/25**:
 - ✓ lista z filtrem kategorii, szczegóły, pokaż telefon klienta
 - ✓ złożenie oferty 201, wybór złym kodem 403, dobrym kodem działa
 - ✓ zamknięcie zlecenia kodem działa
-- ✓ dodanie usługi fachowca, pokaż telefon fachowca
+- ✓ dodanie usługi fachowca 201 + kod zarządzania, pokaż telefon fachowca
+- ✓ kasowanie usługi i zlecenia: zły kod 403, dobry działa, ogłoszenie znika
+- ✓ starej usługi bez kodu nie da się usunąć (403 + komunikat o administratorze)
 - ✓ rate limit reveal telefonu zwraca 429 po przekroczeniu limitu 30/h na IP
 
 ## Czego NIE zweryfikowano (wymaga pierwszego prawdziwego wdrożenia)

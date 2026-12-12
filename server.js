@@ -90,11 +90,17 @@ function generateManageCode() {
 function hashCode(code, salt) {
   return crypto.createHash('sha256').update(salt + ':' + code.toUpperCase().replace(/[^A-Z0-9]/g, '')).digest('hex');
 }
-function codeMatches(job, code) {
-  if (!code || typeof code !== 'string') return false;
-  const a = Buffer.from(hashCode(code, job.manage_salt));
-  const b = Buffer.from(job.manage_hash);
+function codeMatches(row, code) {
+  if (!code || typeof code !== 'string' || !row.manage_salt || !row.manage_hash) return false;
+  const a = Buffer.from(hashCode(code, row.manage_salt));
+  const b = Buffer.from(row.manage_hash);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function requireManageCode(row, code) {
+  if (!row.manage_hash) {
+    throw new ApiError(403, 'To ogłoszenie dodano przed wprowadzeniem kodów zarządzania, więc nie da się go usunąć kodem. Zgłoś je administratorowi strony.');
+  }
+  if (!codeMatches(row, code)) throw new ApiError(403, 'Nieprawidłowy kod zarządzania.');
 }
 
 // ---------- Walidacja ----------
@@ -331,7 +337,7 @@ async function handleApi(req, res, url) {
     const body = await readBody(req);
     const job = await getJob(Number(chooseMatch[1]));
     if (!job) throw new ApiError(404, 'Nie znaleziono zlecenia.');
-    if (!codeMatches(job, body.manage_code)) throw new ApiError(403, 'Nieprawidłowy kod zarządzania.');
+    requireManageCode(job, body.manage_code);
     const offer = await db.get('SELECT * FROM offers WHERE id = ? AND job_id = ?', [Number(body.offer_id), job.id]);
     if (!offer) throw new ApiError(404, 'Nie znaleziono oferty.');
     await db.run("UPDATE jobs SET chosen_offer_id = ?, status = 'in_progress' WHERE id = ?", [offer.id, job.id]);
@@ -345,10 +351,24 @@ async function handleApi(req, res, url) {
     const body = await readBody(req);
     const job = await getJob(Number(statusMatch[1]));
     if (!job) throw new ApiError(404, 'Nie znaleziono zlecenia.');
-    if (!codeMatches(job, body.manage_code)) throw new ApiError(403, 'Nieprawidłowy kod zarządzania.');
+    requireManageCode(job, body.manage_code);
     if (!STATUSES.includes(body.status)) throw new ApiError(400, 'Nieprawidłowy status.');
     await db.run('UPDATE jobs SET status = ? WHERE id = ?', [body.status, job.id]);
     return sendJson(res, 200, { ok: true, status: body.status });
+  }
+
+  // ----- Kasowanie zlecenia (kod zarządzania) -----
+  const jobDeleteMatch = url.pathname.match(/^\/api\/jobs\/(\d+)(?:\/delete)?$/);
+  if ((req.method === 'POST' && url.pathname.endsWith('/delete') && jobDeleteMatch)
+      || (req.method === 'DELETE' && jobDeleteMatch)) {
+    rateLimit(ip, 'manage', 30, 10 * 60 * 1000);
+    const body = await readBody(req);
+    const job = await getJob(Number(jobDeleteMatch[1]));
+    if (!job) throw new ApiError(404, 'Nie znaleziono zlecenia.');
+    requireManageCode(job, body.manage_code);
+    await db.run('DELETE FROM offers WHERE job_id = ?', [job.id]);
+    await db.run('DELETE FROM jobs WHERE id = ?', [job.id]);
+    return sendJson(res, 200, { ok: true, deleted: true });
   }
 
   // ----- Fachowcy: lista i dodawanie usług -----
@@ -375,11 +395,14 @@ async function handleApi(req, res, url) {
     const availableFrom = body.available_from
       ? reqDate(body, 'available_from', 'Wolny termin', { allowPast: true }) : null;
     const phone = reqPhone(body);
+    const code = generateManageCode();
+    const salt = crypto.randomBytes(8).toString('hex');
     const serviceId = await db.insert(`
-      INSERT INTO services (name, category, description, town, range_km, available_from, phone)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`, [name, category, description, town, rangeKm, availableFrom, phone]);
+      INSERT INTO services (name, category, description, town, range_km, available_from, phone, manage_salt, manage_hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [name, category, description, town, rangeKm, availableFrom, phone, salt, hashCode(code, salt)]);
     const row = await db.get('SELECT * FROM services WHERE id = ?', [serviceId]);
-    return sendJson(res, 201, { service: publicService(row) });
+    return sendJson(res, 201, { service: publicService(row), manage_code: code });
   }
   const svcReveal = url.pathname.match(/^\/api\/services\/(\d+)\/reveal-phone$/);
   if (req.method === 'POST' && svcReveal) {
@@ -388,6 +411,17 @@ async function handleApi(req, res, url) {
     const row = await db.get('SELECT * FROM services WHERE id = ?', [Number(svcReveal[1])]);
     if (!row) throw new ApiError(404, 'Nie znaleziono usługi.');
     return sendJson(res, 200, { phone: row.phone });
+  }
+  const svcDelete = url.pathname.match(/^\/api\/services\/(\d+)(?:\/delete)?$/);
+  if ((req.method === 'POST' && url.pathname.endsWith('/delete') && svcDelete)
+      || (req.method === 'DELETE' && svcDelete)) {
+    rateLimit(ip, 'manage', 30, 10 * 60 * 1000);
+    const body = await readBody(req);
+    const row = await db.get('SELECT * FROM services WHERE id = ?', [Number(svcDelete[1])]);
+    if (!row) throw new ApiError(404, 'Nie znaleziono usługi.');
+    requireManageCode(row, body.manage_code);
+    await db.run('DELETE FROM services WHERE id = ?', [row.id]);
+    return sendJson(res, 200, { ok: true, deleted: true });
   }
 
   throw new ApiError(404, 'Nie znaleziono zasobu.');

@@ -28,6 +28,16 @@ na końcu jako opcja na później, gdy aplikacja urośnie.
   tylko hash kodu. Statusy: otwarte / w realizacji / zamknięte.
 - Zakładka **Fachowcy**: dodawanie i lista usług wykonawców z zasięgiem
   dojazdu i wolnym terminem.
+- **Kasowanie ogłoszeń kodem zarządzania**: przy dodaniu zlecenia i usługi
+  fachowca strona pokazuje raz kod (np. `AB3D-EF5G`) — trzeba go zapisać
+  (zrzut ekranu). W bazie jest tylko hash kodu z solą. Zlecenie usuwa się
+  przyciskiem „Usuń ogłoszenie” w jego szczegółach (formularz właściciela),
+  a usługę przyciskiem „Usuń ogłoszenie” przy ogłoszeniu w zakładce
+  Fachowcy; w obu przypadkach trzeba wpisać kod. Kasowanie jest trwałe
+  (zlecenie znika razem z ofertami). **Stare ogłoszenia** dodane przed
+  wprowadzeniem kodów dla usług nie mają kodu i nie da się ich usunąć
+  samodzielnie — takie ogłoszenie trzeba zgłosić administratorowi strony,
+  który usunie je bezpośrednio z bazy danych.
 - Walidacja formularzy (też po stronie serwera), honeypot antyspamowy,
   rate limit per IP, nagłówki bezpieczeństwa, limit rozmiaru żądań.
   Brak sekretów w kodzie — konfiguracja tylko ze zmiennych środowiskowych.
