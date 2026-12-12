@@ -6,9 +6,11 @@ glazura/panele, mechanika), fachowcy składają oferty z ceną i terminem startu
 klient wybiera ofertę kodem zarządzania. Obszar: Szczecinek i okolice do 30 km.
 
 **Start publiczny kosztuje 0 zł i nie wymaga karty płatniczej** — patrz
-sekcja [Darmowy start: Render + Neon](#darmowy-start-render--neon-0-zł-bez-karty)
-poniżej. Wersja na własnym serwerze (VPS) jest opisana na końcu jako opcja
-na później, gdy aplikacja urośnie.
+sekcja [Darmowy start: Cloudflare Workers + Neon](#darmowy-start-cloudflare-workers--neon-0-zł-bez-karty)
+poniżej. Render okazał się wymagać karty do weryfikacji nawet na planie
+free, dlatego zalecana droga to Cloudflare Workers; instrukcja Rendera
+została jako alternatywa, a wersja na własnym serwerze (VPS) jest opisana
+na końcu jako opcja na później, gdy aplikacja urośnie.
 
 ## Co potrafi MVP
 
@@ -31,7 +33,154 @@ na później, gdy aplikacja urośnie.
 - Baza startuje **pusta** (żadnych przykładowych ogłoszeń). Tabele tworzą się
   same przy pierwszym uruchomieniu — nic nie trzeba zakładać ręcznie.
 
-## Darmowy start: Render + Neon (0 zł, bez karty)
+## Darmowy start: Cloudflare Workers + Neon (0 zł, bez karty)
+
+To jest **zalecana droga startu**. Render wymaga karty płatniczej do
+weryfikacji konta nawet na darmowym planie, a Cloudflare Workers na
+darmowym planie karty nie wymaga. Baza w Neonie (Postgres, Frankfurt)
+zostaje ta sama.
+
+| Część | Gdzie | Za co odpowiada |
+|---|---|---|
+| Sama aplikacja (strona) | **Cloudflare Workers**, darmowy plan | Daje publiczny adres `*.workers.dev`, HTTPS w cenie, nie usypia |
+| Baza danych (ogłoszenia, oferty) | **Neon**, darmowy Postgres | Trzyma dane na stałe — nie znikają przy restartach |
+
+Jak to działa technicznie: plik `worker.mjs` obsługuje te same endpointy
+API co `server.js`, pliki z `public/` serwuje Cloudflare jako Static
+Assets, a do Neona łączy się sterownik HTTP `@neondatabase/serverless`.
+Connection string bazy jest **secretem** Workera (`DATABASE_URL`) —
+nie ma go w kodzie ani w repozytorium.
+
+### Ograniczenia darmowej wersji (uczciwie, zanim zaczniesz)
+
+- **Limit 100 tys. zapytań dziennie** do Workera (darmowy plan). Pliki
+  statyczne (strona, style, skrypty) serwuje Cloudflare bezpośrednio
+  i nie zużywają tego limitu; liczą się głównie zapytania do `/api/*`.
+  Dla lokalnej tablicy to bardzo dużo.
+- **Strona nie usypia** — w przeciwieństwie do Rendera nie ma minuty
+  budzenia. Baza w Neonie usypia po ok. 5 minutach bezczynności, ale
+  budzi się sama przy pierwszym zapytaniu i **dane nie znikają**
+  (pierwsze zapytanie po przerwie może potrwać kilka sekund).
+- Adres strony to `https://oferty-pracy-i-uslugi.<subdomena-konta>.workers.dev`
+  (subdomenę konta wybierasz przy zakładaniu konta Cloudflare).
+  Własna domena to osobny zakup na później — na start nie trzeba.
+- Rate limit antyspamowy działa w pamięci Workera (per IP), ale Workers
+  może uruchamiać kilka kopii aplikacji naraz, więc limit jest
+  przybliżony, nie globalny. Twardsze limity można włączyć w panelu
+  Cloudflare (Security → Rate Limiting) — na start nie trzeba.
+- Limit Neona to ok. 1 GB danych — na ogłoszenia tekstowe to bardzo dużo.
+- Nie ma kopii zapasowych „jednym kliknięciem” ani gwarancji dostępności.
+  Na start i do zebrania pierwszych użytkowników to wystarczy.
+
+### Krok 0: konto GitHub i wgranie kodu
+
+Cloudflare pobiera kod aplikacji z GitHuba (Workers Builds), więc najpierw
+trzeba go tam umieścić — tak jak w instrukcji Rendera poniżej. Pliki
+`wrangler.jsonc` i `worker.mjs` muszą leżeć w głównym katalogu
+repozytorium. Nie wgrywaj folderów `node_modules/` i `data/`.
+
+### Krok 1: darmowa baza w Neonie
+
+Tak jak w instrukcji Rendera poniżej (konto bez karty, projekt w regionie
+**Europe (Frankfurt)**, connection string **pooled** z `?sslmode=require`).
+Jeśli projekt Neona już istnieje, użyj tego samego — tabele utworzą się
+same przy pierwszym zapytaniu, a istniejące dane zostaną.
+
+**Connection string to hasło do bazy** — nie wysyłaj go nikomu, nie wklejaj
+do kodu ani na GitHuba. Jedynym miejscem, gdzie go wkleisz, jest panel
+Cloudflare (secret) albo terminal przy `wrangler secret put`.
+
+### Krok 2: darmowa strona na Cloudflare Workers (panel + GitHub)
+
+1. Wejdź na [dash.cloudflare.com](https://dash.cloudflare.com) i załóż
+   darmowe konto (**Sign up**). Karta płatnicza nie jest potrzebna.
+   Przy pierwszym wejściu Cloudflare może poprosić o wybór subdomeny
+   `workers.dev` dla konta — to ona pojawi się w adresie strony.
+2. W panelu wybierz **Workers & Pages** → **Create** → **Import a repository**
+   (połączenie z GitHubem; przy pierwszym razie zezwól Cloudflare na dostęp
+   do repozytorium `oferty-pracy-i-uslugi`).
+3. Wybierz repozytorium i ustawienia budowania (**Workers Builds**):
+
+   | Pole | Wartość |
+   |---|---|
+   | Worker name | `oferty-pracy-i-uslugi` |
+   | Production branch | `main` |
+   | Root directory | `/` (katalog główny repozytorium) |
+   | Build command | `npm ci` |
+   | Deploy command | `npx wrangler deploy` |
+
+   Nazwa Workera i reszta konfiguracji (assets z `public/`, binding,
+   observability) biorą się z pliku `wrangler.jsonc` w repozytorium.
+4. Kliknij **Save and Deploy** / **Deploy**. Pierwsze budowanie trwa
+   kilka minut. Strona wstanie pod adresem
+   `https://oferty-pracy-i-uslugi.<subdomena-konta>.workers.dev`,
+   ale API jeszcze nie zadziała — brakuje secretu z adresem bazy (krok 3).
+
+### Krok 3: secret DATABASE_URL
+
+1. W panelu Cloudflare: **Workers & Pages** → **oferty-pracy-i-uslugi**
+   → **Settings** → **Variables and Secrets** → **Add**.
+2. Typ: **Secret**, nazwa: `DATABASE_URL`, wartość: cały connection
+   string z Neona (razem z `?sslmode=require`, bez spacji i cudzysłowów).
+3. Zapisz (**Deploy** / **Save**). Secret działa od razu, bez przebudowy.
+
+> Uwaga: secret dodany w panelu zostaje przy Workerze także po kolejnych
+> wdrożeniach z GitHuba. Nie dodawaj go jako zwykłej zmiennej (Variable)
+> ani do pliku `wrangler.jsonc` — secret jest szyfrowany i niewidoczny
+> po zapisaniu.
+
+### Krok 4: sprawdzenie, czy działa
+
+1. Otwórz adres strony — powinna pokazać się tablica zleceń po polsku.
+2. Otwórz `https://oferty-pracy-i-uslugi.<subdomena-konta>.workers.dev/api/health`
+   — powinno pokazać `{"ok":true,"database":"postgres"}`.
+   Jeśli pokazuje błąd o braku `DATABASE_URL`, wróć do kroku 3.
+   Pierwsze zapytanie po dłuższej przerwie może potrwać kilka sekund
+   (budzenie bazy w Neonie) — to normalne.
+3. Dodaj jedno testowe zlecenie oznaczone jako TEST z krótkim terminem
+   i odśwież stronę — ogłoszenie ma nadal być na liście.
+
+### Alternatywa: wdrożenie z komputera (Wrangler)
+
+Gdy masz Node.js na własnym komputerze, możesz wdrożyć bez panelu:
+
+```bash
+npm install
+npx wrangler login          # logowanie do Cloudflare w przeglądarce
+npm run deploy:worker       # wrangler deploy
+npx wrangler secret put DATABASE_URL   # wklej connection string z Neona
+```
+
+Lokalny podgląd wersji Workers: `npm run dev:worker` (wrangler dev).
+Do lokalnych testów z prawdziwą bazą utwórz plik `.dev.vars` z linią
+`DATABASE_URL=...` — plik jest w `.gitignore`, nie commituj go.
+
+### Aktualizacje aplikacji
+
+Wystarczy wgrać zmienione pliki na GitHuba (commit na gałąź `main`) —
+Workers Builds sam przebuduje i zaktualizuje stronę. Dane w Neonie
+i secret `DATABASE_URL` zostają nietknięte.
+
+### Typowe problemy
+
+- **`/api/health` zwraca błąd o braku `DATABASE_URL`** — secret nie jest
+  ustawiony albo ma inną nazwę. Nazwa musi być dokładnie `DATABASE_URL`,
+  typ **Secret** (krok 3).
+- **`/api/health` zwraca „Błąd serwera”** — najczęstsza przyczyna to
+  niepełny connection string: skopiuj cały adres z Neona, razem
+  z `?sslmode=require`, bez spacji. Logi: panel Cloudflare →
+  Worker → **Logs** (observability jest włączona w `wrangler.jsonc`).
+- **Strona działa, ale ogłoszeń nie widać** — sprawdź `/api/health`;
+  musi być `{"ok":true,"database":"postgres"}`.
+- **Pierwsze wejście po przerwie jest wolne** — budzi się baza w Neonie
+  (kilka sekund). Sama strona na Cloudflare nie usypia.
+
+## Alternatywa: Render + Neon (wymaga karty do weryfikacji)
+
+> **Uwaga:** przy zakładaniu konta Render poprosił o kartę płatniczą do
+> weryfikacji, nawet na darmowym planie. Jeśli nie chcesz podawać karty,
+> użyj drogi Cloudflare Workers opisanej wyżej. Instrukcja Rendera zostaje
+> dla osób, którym karta nie przeszkadza.
 
 Aplikacja składa się z dwóch darmowych części:
 
@@ -98,7 +247,7 @@ Render pobiera kod aplikacji z GitHuba, więc najpierw trzeba go tam umieścić.
 
 1. Wejdź na [render.com](https://render.com) i załóż konto (**Get Started**),
    najlepiej przez GitHub (**Sign up with GitHub**) — tym samym kontem co
-   w kroku 0. Karta płatnicza nie jest potrzebna na darmowy plan.
+   w kroku 0. Render może poprosić o kartę płatniczą do weryfikacji konta.
 2. Zezwól Renderowi na dostęp do repozytorium z aplikacją, gdy o to poprosi.
 3. W panelu Rendera kliknij **New +** → **Blueprint**.
 4. Wybierz repozytorium `oferty-pracy-i-uslugi`. Render sam odczyta plik
@@ -198,6 +347,7 @@ Testy kluczowych przepływów:
 ```bash
 npm test              # testy jednostkowe + smoke na SQLite (wynik w TESTY.md)
 npm run test:postgres # ten sam smoke na prawdziwym Postgresie (PGlite, bez konta)
+npm run test:worker   # testy handlera Workers na Postgresie w pamięci (PGlite)
 ```
 
 ## Jak działa wybór bazy (dla ciekawych)
@@ -215,7 +365,12 @@ Cała logika jest w `db.js`, zapytania w `server.js` pisane są raz:
 - Schemat (3 tabele + indeksy) tworzy się automatycznie przy starcie
   w obu trybach (`CREATE TABLE IF NOT EXISTS`).
 - `DATABASE_URL` zawiera hasło, dlatego nigdy nie trafia do logów ani kodu —
-  tylko do zmiennych środowiskowych w panelu Rendera.
+  tylko do zmiennych środowiskowych w panelu Rendera albo secretów
+  Cloudflare Workers.
+- **Wersja Cloudflare Workers** (`worker.mjs`) używa sterownika HTTP
+  `@neondatabase/serverless`, bo Workers nie trzyma długich połączeń TCP
+  jak serwer Node. Ten sam schemat i te same zapytania SQL; różni się
+  tylko transport do bazy.
 
 Frontend: czysty HTML/CSS/JS (`public/`), bez frameworka i builda.
 
@@ -286,7 +441,7 @@ albo narzędziem `pg_dump`.
 | Baza danych (SQLite albo darmowy Neon) | 0 zł |
 | **Razem** | **ok. 25–35 zł/mies. + domena raz w roku** |
 
-Dla porównania darmowy start (Render free + Neon free) to **0 zł**,
+Dla porównania darmowy start (Cloudflare Workers free + Neon free) to **0 zł**,
 z ograniczeniami opisanymi wyżej.
 
 ## Ograniczenia MVP i następne kroki
@@ -309,12 +464,15 @@ z ograniczeniami opisanymi wyżej.
 ## Struktura projektu
 
 ```
-server.js            # serwer API + statyczne pliki
+server.js            # serwer API + statyczne pliki (Node: lokalnie/Render/VPS)
 db.js                # wybór bazy: DATABASE_URL -> Postgres (pg), inaczej SQLite
-public/              # interfejs: index.html, styles.css, app.js
-render.yaml          # darmowe wdrożenie na Renderze (Blueprint, plan free)
+worker.mjs           # wersja Cloudflare Workers: to samo API, Neon przez HTTP
+wrangler.jsonc       # konfiguracja Workers (assets z public/, nazwa, observability)
+public/              # interfejs: index.html, styles.css, app.js, _headers
+render.yaml          # alternatywa: wdrożenie na Renderze (Blueprint, plan free)
 test/smoke.mjs       # testy przepływów przez HTTP (SQLite albo Postgres)
 test/postgres.mjs    # smoke na Postgresie przez PGlite (bez konta)
+test/worker.mjs      # testy handlera Workers na Postgresie w pamięci (PGlite)
 test/db-unit.mjs     # testy jednostkowe warstwy bazy
 Dockerfile           # obraz aplikacji (opcja VPS)
 docker-compose.yml   # aplikacja + Caddy (HTTPS) na VPS

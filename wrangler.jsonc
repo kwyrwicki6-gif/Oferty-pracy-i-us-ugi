@@ -1,0 +1,26 @@
+{
+  // Cloudflare Workers — darmowy plan, bez karty płatniczej.
+  // Adres po wdrożeniu: https://oferty-pracy-i-uslugi.<subdomena-konta>.workers.dev
+  // Secret bazy ustaw osobno (NIGDY nie wpisuj go tutaj):
+  //   npx wrangler secret put DATABASE_URL
+  // albo w panelu Cloudflare: Workers & Pages -> oferty-pracy-i-uslugi
+  //   -> Settings -> Variables and Secrets -> Add -> Secret: DATABASE_URL
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "oferty-pracy-i-uslugi",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-12",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "single-page-application",
+    // Worker obsługuje tylko API; pliki statyczne serwuje bezpośrednio
+    // Cloudflare (szybciej i nie zużywa limitu zapytań Workera).
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": {
+    "enabled": true
+  }
+}

@@ -9,15 +9,20 @@
     "start": "node server.js",
     "test": "node test/db-unit.mjs && node test/smoke.mjs",
     "test:unit": "node test/db-unit.mjs",
-    "test:postgres": "node test/postgres.mjs"
+    "test:postgres": "node test/postgres.mjs",
+    "dev:worker": "wrangler dev",
+    "deploy:worker": "wrangler deploy",
+    "test:worker": "node test/worker.mjs"
   },
   "type": "commonjs",
   "version": "1.0.0",
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "pg": "8.23.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
-    "@electric-sql/pglite-socket": "^0.3.3"
+    "@electric-sql/pglite-socket": "^0.3.3",
+    "wrangler": "^4.173.1"
   }
 }

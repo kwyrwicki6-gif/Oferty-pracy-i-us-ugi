@@ -1,9 +1,12 @@
-# Wyniki testów — 11 grudnia 2026 (po przeróbce na Render + Neon)
+# Wyniki testów — 12 grudnia 2026 (po dodaniu wersji Cloudflare Workers)
 
-Aplikacja działa teraz w dwóch trybach bazy: `DATABASE_URL` ustawione →
-Postgres (Neon), brak → lokalny SQLite. Oba tryby przetestowano tym samym
-zestawem testów przepływów przez HTTP. Dane w testach są wyraźnie oznaczone
-jako testowe i nie trafiają do bazy produkcyjnej.
+Aplikacja działa w trzech wariantach: Node z `DATABASE_URL` → Postgres
+(Neon), Node bez `DATABASE_URL` → lokalny SQLite oraz Cloudflare Workers
+(`worker.mjs`) → Neon przez sterownik HTTP. Wszystkie przetestowano
+lokalnie. Dane w testach są wyraźnie oznaczone jako testowe i nie trafiają
+do bazy produkcyjnej. Wersja Workers powstała, bo Render wymaga karty
+płatniczej do weryfikacji nawet na planie free, a Cloudflare Workers
+free karty nie wymaga.
 
 ## 1. Tryb SQLite (lokalnie): `npm test`
 
@@ -70,6 +73,42 @@ Dodatkowo ręcznie zweryfikowano na PGlite:
   `npm ci --omit=dev` instaluje tylko zależności produkcyjne (`pg`),
   aplikacja wstaje i odpowiada na `/api/health` oraz `/api/jobs`.
 
+## 3. Wersja Cloudflare Workers: `npm run test:worker`
+
+Handler z `worker.mjs` wywoływany bezpośrednio w Node (bez `wrangler dev`),
+zapytania SQL trafiają do prawdziwego Postgresa w pamięci (**PGlite** —
+ten sam silnik co w `test:postgres`), pliki statyczne zastępuje mock
+bindingu `ASSETS`. Sprawdzana jest więc prawdziwa składnia Postgresa,
+a nie zachowanie mocka bazy.
+
+Wynik: **25/25**:
+
+- ✓ strona główna z assets zwraca HTML, nieznana ścieżka oddaje stronę główną (SPA)
+- ✓ health zgłasza bazę postgres, meta zawiera kategorie i miejscowości
+- ✓ brak secretu `DATABASE_URL` zwraca 500 z komunikatem po polsku
+- ✓ dodanie zlecenia 201 + kod zarządzania, telefon zamaskowany, odliczanie dni = 9
+- ✓ walidacja (400) i honeypot (400)
+- ✓ lista z filtrami kategorii i wyszukiwania (ignoruje wielkość liter)
+- ✓ szczegóły, pokaż telefon klienta
+- ✓ złożenie oferty 201, wybór złym kodem 403, dobrym kodem działa
+  (hash kodu liczony Web Crypto — zgodny format z `server.js`)
+- ✓ oferta do zlecenia w realizacji odrzucona (409), zamknięcie kodem działa
+- ✓ dodanie usługi fachowca, lista z zamaskowanym telefonem, pokaż telefon
+- ✓ rate limit reveal telefonu zwraca 429 po przekroczeniu limitu 30/h na IP
+
+Dodatkowo zweryfikowano narzędziami Cloudflare, bez konta i bez publikacji:
+
+- **`npx wrangler deploy --dry-run`** — konfiguracja `wrangler.jsonc`
+  poprawna, Worker bundluje się (ok. 222 KiB, gzip ok. 60 KiB), binding
+  `ASSETS` rozpoznany, 4 pliki assets z `public/` (w tym `_headers`).
+- **`wrangler dev` lokalnie** — strona główna 200 po polsku z nagłówkami
+  bezpieczeństwa z `public/_headers`, nieznana ścieżka 200 (SPA),
+  `/api/meta` 200 z kategoriami i miejscowościami; przy niedostępnej bazie
+  `/api/health` zwraca 500 z komunikatem „Błąd serwera. Spróbuj ponownie.”
+  po polsku, bez wypisywania connection stringa.
+- **Brak regresji**: po dodaniu wersji Workers `npm test` nadal
+  6/6 + 22/22, a `npm run test:postgres` nadal 22/22.
+
 ## Czego NIE zweryfikowano (wymaga pierwszego prawdziwego wdrożenia)
 
 - Połączenie z prawdziwym **Neonem**: SSL (`sslmode=require`), pooler
@@ -81,6 +120,17 @@ Dodatkowo ręcznie zweryfikowano na PGlite:
   w regionie Frankfurt, health check `/api/health`, usypianie usługi
   po 15 min i czas budzenia (~minuta wg dokumentacji/researchu).
   `render.yaml` zwalidowano jako poprawny YAML o oczekiwanej strukturze.
+  Przy zakładaniu konta Render zażądał karty płatniczej do weryfikacji —
+  dlatego zalecaną drogą jest Cloudflare Workers.
+- **Cloudflare Workers na prawdziwym koncie**: połączenie repozytorium
+  GitHub przez Workers Builds (build `npm ci`, deploy `npx wrangler deploy`,
+  root directory `/`), ustawienie secretu `DATABASE_URL` w panelu,
+  adres `*.workers.dev`, limit 100 tys. zapytań dziennie oraz połączenie
+  sterownika HTTP `@neondatabase/serverless` z prawdziwym Neonem
+  (SSL, pooler, budzenie uśpionej bazy). Lokalnie zweryfikowano handler,
+  bundlowanie (`--dry-run`) i `wrangler dev`; resztę potwierdzi pierwsze
+  wdrożenie. Rate limit w Workers jest per isolate (przybliżony), co jest
+  opisane w README.
 - Obrazu **Dockera** nie zbudowano (brak Dockera w środowisku
   deweloperskim); `Dockerfile` zaktualizowano o instalację zależności
   (`npm ci --omit=dev`) i plik `db.js`, ale pierwsze uruchomienie na VPS
