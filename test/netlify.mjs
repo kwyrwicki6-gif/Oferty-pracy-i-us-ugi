@@ -139,9 +139,40 @@ try {
     description: 'Malowanie mieszkań, testowy opis usługi.',
     town: 'Szczecinek', range_km: 30, available_from: inDays(7), phone: '600 200 300',
   });
-  check('dodanie usługi zwraca 201', svc.status === 201, JSON.stringify(svc.data));
+  check('dodanie usługi zwraca 201 i kod zarządzania', svc.status === 201 && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(svc.data.manage_code), JSON.stringify(svc.data));
   const svcReveal = await call('POST', `/api/services/${svc.data.service.id}/reveal-phone`, {});
   check('pokaż telefon fachowca działa', svcReveal.data.phone === '+48600200300');
+
+
+  // Kasowanie ogłoszeń kodem zarządzania
+  const svcWrongDelete = await call('POST', `/api/services/${svc.data.service.id}/delete`, { manage_code: 'ZZZZ-ZZZZ' });
+  check('kasowanie usługi złym kodem odrzucone (403)', svcWrongDelete.status === 403);
+  const svcDelete = await call('POST', `/api/services/${svc.data.service.id}/delete`, { manage_code: svc.data.manage_code.toLowerCase() });
+  check('kasowanie usługi dobrym kodem działa', svcDelete.status === 200 && svcDelete.data.deleted === true);
+  const svcAfterDelete = await call('GET', '/api/services?town=Szczecinek');
+  check('usunięta usługa nie widnieje na liście', !svcAfterDelete.data.services.some((s) => s.id === svc.data.service.id));
+
+  const job2 = await call('POST', '/api/jobs', {
+    title: 'TEST: Ogłoszenie do usunięcia', category: 'Inne',
+    description: 'Testowe ogłoszenie przeznaczone do skasowania kodem.',
+    town: 'Szczecinek', deadline: inDays(5), contact_name: 'Jan Testowy', phone: '600 100 200',
+  });
+  const jobWrongDelete = await call('POST', `/api/jobs/${job2.data.job.id}/delete`, { manage_code: 'ZZZZ-ZZZZ' });
+  check('kasowanie zlecenia złym kodem odrzucone (403)', jobWrongDelete.status === 403);
+  const jobDelete = await call('DELETE', `/api/jobs/${job2.data.job.id}`, { manage_code: job2.data.manage_code });
+  check('kasowanie zlecenia dobrym kodem działa (DELETE)', jobDelete.status === 200 && jobDelete.data.deleted === true);
+  const jobAfterDelete = await call('GET', `/api/jobs/${job2.data.job.id}`);
+  check('usunięte zlecenie zwraca 404', jobAfterDelete.status === 404);
+
+
+  // Stara usługa bez kodu zarządzania (sprzed migracji): kasowanie niemożliwe
+  const oldSvc = await query(
+    `INSERT INTO services (name, category, description, town, range_km, phone)
+     VALUES ('TEST Stary Fachowiec', 'Inne', 'Ogłoszenie sprzed kodów zarządzania.', 'Szczecinek', 30, '+48600200300')
+     RETURNING id`, []);
+  const oldSvcDelete = await call('POST', `/api/services/${oldSvc[0].id}/delete`, { manage_code: 'ABCD-EFGH' });
+  check('starej usługi bez kodu nie da się usunąć (403 + komunikat o administratorze)',
+    oldSvcDelete.status === 403 && oldSvcDelete.data.error.includes('administratorowi'));
 
   // Rate limit reveal: limit 30/h na IP, wykorzystano 2 — dobijamy do limitu.
   let limited = null;
