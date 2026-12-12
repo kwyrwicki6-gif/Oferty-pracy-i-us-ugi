@@ -63,11 +63,12 @@
 
     <form id="manage-form" class="card form">
       <h3>Jesteś właścicielem zlecenia?</h3>
-      <p class="hint">Wpisz kod zarządzania otrzymany przy dodawaniu zlecenia, aby wybrać ofertę albo zmienić status.</p>
+      <p class="hint">Wpisz kod zarządzania otrzymany przy dodawaniu zlecenia, aby wybrać ofertę, zmienić status albo usunąć ogłoszenie.</p>
       <label>Kod zarządzania<input name="manage_code" placeholder="np. AB3D-EF5G" autocomplete="off"></label>
       <div class="row">
         <button type="button" id="btn-close-job">Zamknij zlecenie</button>
         <button type="button" id="btn-reopen-job">Otwórz ponownie</button>
+        <button type="button" id="btn-delete-job">Usuń ogłoszenie</button>
       </div>
       <p class="hint">Aby wybrać ofertę, wpisz kod i kliknij „Wybierz tę ofertę” przy wybranej ofercie powyżej.</p>
       <p class="form-msg" role="status"></p>
@@ -97,7 +98,7 @@
       <div id="manage-code-box" class="code-box" hidden>
         <strong>Zapisz swój kod zarządzania:</strong>
         <div id="manage-code" class="code"></div>
-        <p class="hint">Kod pokazuje się tylko raz. Bez niego nie wybierzesz oferty ani nie zamkniesz zlecenia. Zrób zrzut ekranu.</p>
+        <p class="hint">Kod pokazuje się tylko raz. Bez niego nie wybierzesz oferty, nie zamkniesz ani nie usuniesz zlecenia. Zrób zrzut ekranu.</p>
         <button type="button" id="goto-job" class="primary">Przejdź do zlecenia</button>
       </div>
     </form>
@@ -127,6 +128,11 @@
       <input name="website" class="honeypot" tabindex="-1" autocomplete="off" aria-hidden="true">
       <button class="primary" type="submit">Opublikuj usługę</button>
       <p class="form-msg" role="status"></p>
+      <div id="service-code-box" class="code-box" hidden>
+        <strong>Zapisz swój kod zarządzania:</strong>
+        <div id="service-manage-code" class="code"></div>
+        <p class="hint">Kod pokazuje się tylko raz. Bez niego nie usuniesz swojego ogłoszenia z zakładki Fachowcy. Zrób zrzut ekranu.</p>
+      </div>
     </form>
   </section>
 </main>

@@ -201,6 +201,20 @@ async function changeStatus(status) {
 }
 $('#btn-close-job').addEventListener('click', () => changeStatus('closed'));
 $('#btn-reopen-job').addEventListener('click', () => changeStatus('open'));
+$('#btn-delete-job').addEventListener('click', async () => {
+  const form = $('#manage-form');
+  const code = form.querySelector('[name=manage_code]').value.trim();
+  if (!code) { setMsg(form, 'Wpisz kod zarządzania.', false); return; }
+  if (!confirm('Na pewno usunąć to ogłoszenie? Tej operacji nie da się cofnąć.')) return;
+  try {
+    await api(`/api/jobs/${currentJobId}/delete`, {
+      method: 'POST', body: JSON.stringify({ manage_code: code }),
+    });
+    location.hash = '';
+    showView('jobs');
+    await loadJobs();
+  } catch (err) { setMsg(form, err.message, false); }
+});
 
 async function loadServices() {
   const params = new URLSearchParams();
@@ -218,12 +232,26 @@ async function loadServices() {
         <span class="chip">Telefon: ${esc(s.phone_masked)}</span>
       </div>
       <p class="desc">${esc(s.description)}</p>
-      <button type="button" class="phone-btn reveal-service" data-id="${s.id}">Pokaż telefon</button>
+      <div class="row">
+        <button type="button" class="phone-btn reveal-service" data-id="${s.id}">Pokaż telefon</button>
+        <button type="button" class="delete-service" data-id="${s.id}">Usuń ogłoszenie</button>
+      </div>
     </article>`).join('');
   document.querySelectorAll('.reveal-service').forEach((btn) => btn.addEventListener('click', async () => {
     try {
       const { phone } = await api(`/api/services/${btn.dataset.id}/reveal-phone`, { method: 'POST', body: '{}' });
       btn.outerHTML = `<a href="tel:${esc(phone)}"><strong>${esc(phone)}</strong></a>`;
+    } catch (err) { alert(err.message); }
+  }));
+  document.querySelectorAll('.delete-service').forEach((btn) => btn.addEventListener('click', async () => {
+    const code = prompt('Wpisz kod zarządzania otrzymany przy dodawaniu ogłoszenia:');
+    if (!code) return;
+    if (!confirm('Na pewno usunąć to ogłoszenie? Tej operacji nie da się cofnąć.')) return;
+    try {
+      await api(`/api/services/${btn.dataset.id}/delete`, {
+        method: 'POST', body: JSON.stringify({ manage_code: code.trim() }),
+      });
+      await loadServices();
     } catch (err) { alert(err.message); }
   }));
 }
@@ -237,9 +265,11 @@ $('#service-form').addEventListener('submit', async (e) => {
   data.range_km = data.range_km === '' ? 30 : Number(data.range_km);
   if (!data.available_from) delete data.available_from;
   try {
-    await api('/api/services', { method: 'POST', body: JSON.stringify(data) });
+    const { manage_code } = await api('/api/services', { method: 'POST', body: JSON.stringify(data) });
     form.reset();
     setMsg(form, 'Usługa opublikowana! Zobaczysz ją w zakładce Fachowcy.', true);
+    $('#service-manage-code').textContent = manage_code;
+    $('#service-code-box').hidden = false;
   } catch (err) { setMsg(form, err.message, false); }
 });
 
