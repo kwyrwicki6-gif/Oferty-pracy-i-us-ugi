@@ -12,7 +12,8 @@
     "test:postgres": "node test/postgres.mjs",
     "dev:worker": "wrangler dev",
     "deploy:worker": "wrangler deploy",
-    "test:worker": "node test/worker.mjs"
+    "test:worker": "node test/worker.mjs",
+    "test:netlify": "node test/netlify.mjs"
   },
   "type": "commonjs",
   "version": "1.0.0",

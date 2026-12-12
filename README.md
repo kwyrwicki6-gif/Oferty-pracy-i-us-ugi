@@ -6,10 +6,11 @@ glazura/panele, mechanika), fachowcy składają oferty z ceną i terminem startu
 klient wybiera ofertę kodem zarządzania. Obszar: Szczecinek i okolice do 30 km.
 
 **Start publiczny kosztuje 0 zł i nie wymaga karty płatniczej** — patrz
-sekcja [Darmowy start: Cloudflare Workers + Neon](#darmowy-start-cloudflare-workers--neon-0-zł-bez-karty)
+sekcja [Darmowy start: Netlify + Neon](#darmowy-start-netlify--neon-0-zł-bez-karty)
 poniżej. Render okazał się wymagać karty do weryfikacji nawet na planie
-free, dlatego zalecana droga to Cloudflare Workers; instrukcja Rendera
-została jako alternatywa, a wersja na własnym serwerze (VPS) jest opisana
+free, a Cloudflare potrafi blokować logowanie weryfikacją antybotową,
+dlatego zalecana droga to Netlify; instrukcje Cloudflare i Rendera
+zostały jako alternatywy, a wersja na własnym serwerze (VPS) jest opisana
 na końcu jako opcja na później, gdy aplikacja urośnie.
 
 ## Co potrafi MVP
@@ -33,12 +34,168 @@ na końcu jako opcja na później, gdy aplikacja urośnie.
 - Baza startuje **pusta** (żadnych przykładowych ogłoszeń). Tabele tworzą się
   same przy pierwszym uruchomieniu — nic nie trzeba zakładać ręcznie.
 
-## Darmowy start: Cloudflare Workers + Neon (0 zł, bez karty)
+## Darmowy start: Netlify + Neon (0 zł, bez karty)
 
 To jest **zalecana droga startu**. Render wymaga karty płatniczej do
-weryfikacji konta nawet na darmowym planie, a Cloudflare Workers na
-darmowym planie karty nie wymaga. Baza w Neonie (Postgres, Frankfurt)
+weryfikacji konta nawet na darmowym planie, a Cloudflare potrafi
+blokować logowanie weryfikacją antybotową („Potwierdź, że jesteś
+człowiekiem”). Netlify na darmowym planie karty nie wymaga, a konto
+zakłada się przez GitHuba. Baza w Neonie (Postgres, Frankfurt)
 zostaje ta sama.
+
+| Część | Gdzie | Za co odpowiada |
+|---|---|---|
+| Sama aplikacja (strona) | **Netlify**, darmowy plan | Daje publiczny adres `*.netlify.app`, HTTPS w cenie, nie usypia |
+| Baza danych (ogłoszenia, oferty) | **Neon**, darmowy Postgres | Trzyma dane na stałe — nie znikają przy restartach |
+
+Jak to działa technicznie: pliki z `public/` serwuje CDN Netlify,
+a zapytania `/api/*` obsługuje funkcja `netlify/functions/api.mjs`,
+która reużywa handlera z `worker.mjs` (te same endpointy co
+`server.js`). Do Neona łączy się sterownik HTTP
+`@neondatabase/serverless`. Connection string bazy jest **zmienną
+środowiskową** Netlify (`DATABASE_URL`) — nie ma go w kodzie ani
+w repozytorium. Cała konfiguracja wdrożenia jest w pliku
+`netlify.toml` (publish `public`, katalog funkcji, przekierowanie
+`/api/*`, nagłówki bezpieczeństwa, Node 24).
+
+### Ograniczenia darmowej wersji (uczciwie, zanim zaczniesz)
+
+- **300 kredytów miesięcznie** na darmowym planie Netlify (twardy
+  limit, bez karty i bez możliwości dokupienia — po wyczerpaniu
+  strona pauzuje do następnego cyklu). Orientacyjne koszty: wdrożenie
+  produkcyjne 15 kredytów, transfer 20 kredytów/GB, zapytania
+  2 kredyty/10 tys., praca funkcji 10 kredytów/GB-godzinę.
+  Dla lokalnej tablicy z ogłoszeniami tekstowymi to wystarcza
+  z zapasem; uważaj tylko, żeby nie wdrażać produkcyjnie
+  kilkanaście razy dziennie.
+- **Strona nie usypia** — w przeciwieństwie do Rendera nie ma minuty
+  budzenia. Baza w Neonie usypia po ok. 5 minutach bezczynności, ale
+  budzi się sama przy pierwszym zapytaniu i **dane nie znikają**
+  (pierwsze zapytanie po przerwie może potrwać kilka sekund).
+- Funkcja API ma limit 60 sekund na zapytanie — dla tej aplikacji
+  to bardzo dużo, nawet z budzeniem bazy.
+- Adres strony to `https://<nazwa-strony>.netlify.app` (nazwę
+  wybierasz przy tworzeniu strony, możesz ją później zmienić
+  w panelu). Własna domena to osobny zakup na później — na start
+  nie trzeba.
+- Rate limit antyspamowy działa w pamięci funkcji (per IP), ale
+  Netlify może uruchamiać kilka kopii funkcji naraz, więc limit
+  jest przybliżony, nie globalny. Na start to wystarczy.
+- Limit Neona to ok. 1 GB danych — na ogłoszenia tekstowe to bardzo dużo.
+- Nie ma kopii zapasowych „jednym kliknięciem” ani gwarancji dostępności.
+  Na start i do zebrania pierwszych użytkowników to wystarczy.
+
+### Krok 0: konto GitHub i wgranie kodu
+
+Netlify pobiera kod aplikacji z GitHuba, więc najpierw trzeba go tam
+umieścić — tak jak w instrukcji Rendera poniżej. Pliki `netlify.toml`
+i folder `netlify/` muszą leżeć w głównym katalogu repozytorium.
+Nie wgrywaj folderów `node_modules/` i `data/`.
+
+### Krok 1: darmowa baza w Neonie
+
+Tak jak w instrukcji Rendera poniżej (konto bez karty, projekt
+w regionie **Europe (Frankfurt)**, connection string **pooled**
+z `?sslmode=require`). Jeśli projekt Neona już istnieje, użyj tego
+samego — tabele utworzą się same przy pierwszym zapytaniu,
+a istniejące dane zostaną.
+
+**Connection string to hasło do bazy** — nie wysyłaj go nikomu, nie
+wklejaj do kodu ani na GitHuba. Jedynym miejscem, gdzie go wkleisz,
+jest panel Netlify (zmienna środowiskowa).
+
+### Krok 2: darmowa strona na Netlify (panel + GitHub)
+
+1. Wejdź na [app.netlify.com](https://app.netlify.com) i załóż
+   darmowe konto — najwygodniej przez GitHub (**Sign up with GitHub**),
+   tym samym kontem, na którym jest repozytorium. Karta płatnicza
+   nie jest potrzebna.
+2. W panelu kliknij **Add new site** → **Import an existing project**.
+3. Wybierz **GitHub** jako źródło i zezwól Netlify na dostęp do
+   repozytorium z aplikacją (przy pierwszym razie).
+4. Wybierz repozytorium `oferty-pracy-i-uslugi`. Netlify sam odczyta
+   plik `netlify.toml`, więc ustawienia budowania są już gotowe:
+
+   | Pole | Wartość (z `netlify.toml`) |
+   |---|---|
+   | Branch to deploy | `main` |
+   | Base directory | *(puste — katalog główny repozytorium)* |
+   | Build command | `npm ci --omit=dev` |
+   | Publish directory | `public` |
+   | Functions directory | `netlify/functions` |
+
+   Jeśli panel pokaże inne wartości, popraw je na powyższe.
+5. **Zanim klikniesz Deploy**, dodaj zmienną środowiskową z adresem
+   bazy — jeśli panel pokazuje sekcję **Environment variables**
+   już na tym ekranie, dodaj tam; jeśli nie, dodasz ją w kroku 3
+   i wdrożysz ponownie.
+6. Kliknij **Deploy** (albo **Deploy site**). Pierwsze budowanie
+   trwa kilka minut. Strona wstanie pod adresem
+   `https://<losowa-nazwa>.netlify.app` — nazwę możesz zmienić
+   w **Site configuration** → **General** → **Change site name**,
+   np. na `oferty-pracy-i-uslugi` (jeśli wolna).
+
+### Krok 3: zmienna DATABASE_URL
+
+1. W panelu Netlify otwórz swoją stronę → **Site configuration**
+   → **Environment variables** → **Add a variable**.
+2. Nazwa: `DATABASE_URL`, wartość: cały connection string z Neona
+   (razem z `?sslmode=require`, bez spacji i cudzysłowów).
+   Zakres (scopes) musi obejmować **Functions** — najprościej zostaw
+   domyślny zakres „All scopes”.
+3. Zapisz i **wdroż ponownie** (zakładka **Deploys** → **Trigger
+   deploy** → **Deploy site**), bo zmienne środowiskowe funkcji
+   obowiązują od wdrożenia. Uwaga: każde wdrożenie produkcyjne
+   kosztuje 15 kredytów z darmowej puli, więc dodaj zmienną przed
+   pierwszym deployem, jeśli panel na to pozwala (krok 2.5).
+
+> Uwaga: nie wpisuj `DATABASE_URL` do pliku `netlify.toml` — zmienne
+> z tego pliku nie są dostępne w funkcjach, a plik trafia do
+> repozytorium na GitHubie.
+
+### Krok 4: sprawdzenie, czy działa
+
+1. Otwórz adres strony — powinna pokazać się tablica zleceń po polsku.
+2. Otwórz `https://<nazwa-strony>.netlify.app/api/health`
+   — powinno pokazać `{"ok":true,"database":"postgres"}`.
+   Jeśli pokazuje błąd o braku `DATABASE_URL`, wróć do kroku 3
+   i pamiętaj o ponownym wdrożeniu. Pierwsze zapytanie po dłuższej
+   przerwie może potrwać kilka sekund (budzenie bazy w Neonie)
+   — to normalne.
+3. Dodaj jedno testowe zlecenie oznaczone jako TEST z krótkim
+   terminem i odśwież stronę — ogłoszenie ma nadal być na liście.
+
+### Aktualizacje aplikacji
+
+Wystarczy wgrać zmienione pliki na GitHuba (commit na gałąź `main`) —
+Netlify sam przebuduje i zaktualizuje stronę. Dane w Neonie
+i zmienna `DATABASE_URL` zostają nietknięte. Pamiętaj, że każde
+wdrożenie produkcyjne kosztuje 15 kredytów z miesięcznej puli 300.
+
+### Typowe problemy
+
+- **`/api/health` zwraca błąd o braku `DATABASE_URL`** — zmienna nie
+  jest ustawiona, ma inną nazwę, zakres bez Functions albo strona
+  nie została wdrożona ponownie po jej dodaniu (krok 3).
+- **`/api/health` zwraca „Błąd serwera”** — najczęstsza przyczyna to
+  niepełny connection string: skopiuj cały adres z Neona, razem
+  z `?sslmode=require`, bez spacji. Logi funkcji: panel Netlify →
+  strona → **Logs** → **Functions**.
+- **Strona działa, ale ogłoszeń nie widać** — sprawdź `/api/health`;
+  musi być `{"ok":true,"database":"postgres"}`.
+- **Pierwsze wejście po przerwie jest wolne** — budzi się baza
+  w Neonie (kilka sekund). Sama strona na Netlify nie usypia.
+- **Strona przestała działać pod koniec miesiąca** — prawdopodobnie
+  wyczerpana pula 300 kredytów; sprawdź zużycie w panelu Netlify
+  (Usage). Strona wróci w następnym cyklu rozliczeniowym.
+
+## Alternatywa: Cloudflare Workers + Neon (0 zł, bez karty)
+
+Alternatywa bez karty, gdyby Netlify nie zadziałał. Render wymaga
+karty płatniczej do weryfikacji konta nawet na darmowym planie,
+a Cloudflare Workers na darmowym planie karty nie wymaga — ale
+logowanie do panelu Cloudflare potrafi blokować weryfikacja
+antybotowa. Baza w Neonie (Postgres, Frankfurt) zostaje ta sama.
 
 | Część | Gdzie | Za co odpowiada |
 |---|---|---|
@@ -179,7 +336,7 @@ i secret `DATABASE_URL` zostają nietknięte.
 
 > **Uwaga:** przy zakładaniu konta Render poprosił o kartę płatniczą do
 > weryfikacji, nawet na darmowym planie. Jeśli nie chcesz podawać karty,
-> użyj drogi Cloudflare Workers opisanej wyżej. Instrukcja Rendera zostaje
+> użyj drogi Netlify opisanej wyżej. Instrukcja Rendera zostaje
 > dla osób, którym karta nie przeszkadza.
 
 Aplikacja składa się z dwóch darmowych części:
@@ -348,6 +505,7 @@ Testy kluczowych przepływów:
 npm test              # testy jednostkowe + smoke na SQLite (wynik w TESTY.md)
 npm run test:postgres # ten sam smoke na prawdziwym Postgresie (PGlite, bez konta)
 npm run test:worker   # testy handlera Workers na Postgresie w pamięci (PGlite)
+npm run test:netlify  # testy funkcji Netlify na Postgresie w pamięci (PGlite)
 ```
 
 ## Jak działa wybór bazy (dla ciekawych)
@@ -468,11 +626,14 @@ server.js            # serwer API + statyczne pliki (Node: lokalnie/Render/VPS)
 db.js                # wybór bazy: DATABASE_URL -> Postgres (pg), inaczej SQLite
 worker.mjs           # wersja Cloudflare Workers: to samo API, Neon przez HTTP
 wrangler.jsonc       # konfiguracja Workers (assets z public/, nazwa, observability)
+netlify.toml         # konfiguracja Netlify (publish public, funkcje, przekierowania)
+netlify/functions/   # funkcja API Netlify (reużywa handlera z worker.mjs)
 public/              # interfejs: index.html, styles.css, app.js, _headers
 render.yaml          # alternatywa: wdrożenie na Renderze (Blueprint, plan free)
 test/smoke.mjs       # testy przepływów przez HTTP (SQLite albo Postgres)
 test/postgres.mjs    # smoke na Postgresie przez PGlite (bez konta)
 test/worker.mjs      # testy handlera Workers na Postgresie w pamięci (PGlite)
+test/netlify.mjs     # testy funkcji Netlify na Postgresie w pamięci (PGlite)
 test/db-unit.mjs     # testy jednostkowe warstwy bazy
 Dockerfile           # obraz aplikacji (opcja VPS)
 docker-compose.yml   # aplikacja + Caddy (HTTPS) na VPS

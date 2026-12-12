@@ -1,0 +1,45 @@
+# Oferty pracy i usługi — wdrożenie na Netlify (darmowy plan, bez karty).
+# Statyki z public/ serwuje CDN, API obsługuje funkcja netlify/functions/api.mjs
+# (reużywa handlera z worker.mjs, baza Neon przez DATABASE_URL).
+# DATABASE_URL ustaw w panelu Netlify: Site configuration ->
+# Environment variables (zakres: Functions). Nie wpisuj go tutaj —
+# zmienne z netlify.toml nie są dostępne w funkcjach, a plik trafia
+# do repozytorium.
+
+[build]
+  publish = "public"
+  functions = "netlify/functions"
+  command = "npm ci --omit=dev"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[functions]
+  node_bundler = "esbuild"
+
+# API: wszystkie zapytania /api/* do funkcji (force, żeby reguła
+# wygrywała ze statykami; funkcja normalizuje ścieżkę z powrotem
+# do /api/...).
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+  force = true
+
+# SPA: nieznane ścieżki oddają stronę główną (istniejące pliki
+# statyczne mają pierwszeństwo, bo brak force).
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Nagłówki bezpieczeństwa dla statyków (odpowiednik public/_headers
+# z wersji Cloudflare). Odpowiedzi funkcji ustawiają własne nagłówki
+# w kodzie (worker.mjs) — [[headers]] ich nie dotyczy.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    Content-Security-Policy = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:"

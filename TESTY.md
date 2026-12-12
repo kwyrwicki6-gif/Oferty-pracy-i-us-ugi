@@ -1,12 +1,14 @@
-# Wyniki testów — 12 grudnia 2026 (po dodaniu wersji Cloudflare Workers)
+# Wyniki testów — 12 grudnia 2026 (po dodaniu wersji Netlify)
 
-Aplikacja działa w trzech wariantach: Node z `DATABASE_URL` → Postgres
-(Neon), Node bez `DATABASE_URL` → lokalny SQLite oraz Cloudflare Workers
-(`worker.mjs`) → Neon przez sterownik HTTP. Wszystkie przetestowano
-lokalnie. Dane w testach są wyraźnie oznaczone jako testowe i nie trafiają
-do bazy produkcyjnej. Wersja Workers powstała, bo Render wymaga karty
-płatniczej do weryfikacji nawet na planie free, a Cloudflare Workers
-free karty nie wymaga.
+Aplikacja działa w czterech wariantach: Node z `DATABASE_URL` → Postgres
+(Neon), Node bez `DATABASE_URL` → lokalny SQLite, Cloudflare Workers
+(`worker.mjs`) → Neon przez sterownik HTTP oraz Netlify Functions
+(`netlify/functions/api.mjs`, reużywa handlera z `worker.mjs`) → Neon
+przez sterownik HTTP. Wszystkie przetestowano lokalnie. Dane w testach
+są wyraźnie oznaczone jako testowe i nie trafiają do bazy produkcyjnej.
+Wersja Netlify powstała, bo Render wymaga karty płatniczej do
+weryfikacji nawet na planie free, a Cloudflare blokuje logowanie
+weryfikacją antybotową; Netlify free karty nie wymaga.
 
 ## 1. Tryb SQLite (lokalnie): `npm test`
 
@@ -109,6 +111,36 @@ Dodatkowo zweryfikowano narzędziami Cloudflare, bez konta i bez publikacji:
 - **Brak regresji**: po dodaniu wersji Workers `npm test` nadal
   6/6 + 22/22, a `npm run test:postgres` nadal 22/22.
 
+## 4. Wersja Netlify Functions: `npm run test:netlify`
+
+Handler z `netlify/functions/api.mjs` wywoływany bezpośrednio w Node
+(bez `netlify dev`), zapytania SQL trafiają do prawdziwego Postgresa
+w pamięci (**PGlite** — ten sam silnik co w `test:worker`), bo funkcja
+reużywa handlera `createApp` z `worker.mjs`. Składnia funkcji zgodna
+z aktualną dokumentacją Netlify (default export `(Request, context)
+=> Response`, katalog `netlify/functions/`, `Netlify.env.get()`).
+
+Wynik: **25/25**:
+
+- ✓ normalizacja ścieżki `/.netlify/functions/api/jobs` → `/api/jobs`
+  (po przekierowaniu z `netlify.toml`), IP z `context.ip` trafia do
+  `x-forwarded-for` na potrzeby rate limitu
+- ✓ `netlify.toml`: publish `public`, katalog funkcji, przekierowanie
+  `/api/*` do funkcji, nagłówki bezpieczeństwa, `NODE_VERSION=24`,
+  brak connection stringa w pliku
+- ✓ brak `DATABASE_URL` w handlerze produkcyjnym zwraca 500
+  z komunikatem po polsku
+- ✓ health zgłasza bazę postgres, meta zawiera kategorie i miejscowości
+- ✓ lista zleceń działa też przez ścieżkę `/.netlify/functions/api/jobs`
+- ✓ dodanie zlecenia 201 + kod zarządzania, telefon zamaskowany,
+  odliczanie dni = 9
+- ✓ walidacja (400) i honeypot (400)
+- ✓ lista z filtrem kategorii, szczegóły, pokaż telefon klienta
+- ✓ złożenie oferty 201, wybór złym kodem 403, dobrym kodem działa
+- ✓ zamknięcie zlecenia kodem działa
+- ✓ dodanie usługi fachowca, pokaż telefon fachowca
+- ✓ rate limit reveal telefonu zwraca 429 po przekroczeniu limitu 30/h na IP
+
 ## Czego NIE zweryfikowano (wymaga pierwszego prawdziwego wdrożenia)
 
 - Połączenie z prawdziwym **Neonem**: SSL (`sslmode=require`), pooler
@@ -131,6 +163,18 @@ Dodatkowo zweryfikowano narzędziami Cloudflare, bez konta i bez publikacji:
   bundlowanie (`--dry-run`) i `wrangler dev`; resztę potwierdzi pierwsze
   wdrożenie. Rate limit w Workers jest per isolate (przybliżony), co jest
   opisane w README.
+- **Netlify na prawdziwym koncie**: import repozytorium GitHub
+  (Add new site → Import an existing project), odczyt `netlify.toml`
+  (publish `public`, build `npm ci --omit=dev`, przekierowanie
+  `/api/*` do funkcji, nagłówki, Node 24), ustawienie zmiennej
+  `DATABASE_URL` z zakresem Functions w panelu, adres `*.netlify.app`,
+  pula 300 kredytów miesięcznie oraz połączenie sterownika HTTP
+  `@neondatabase/serverless` z prawdziwym Neonem z funkcji Netlify
+  (SSL, pooler, budzenie uśpionej bazy, limit 60 s na zapytanie).
+  Lokalnie zweryfikowano handler, normalizację ścieżki i zawartość
+  `netlify.toml`; resztę potwierdzi pierwsze wdrożenie. Rate limit
+  w funkcji Netlify jest per instancja (przybliżony), co jest opisane
+  w README.
 - Obrazu **Dockera** nie zbudowano (brak Dockera w środowisku
   deweloperskim); `Dockerfile` zaktualizowano o instalację zależności
   (`npm ci --omit=dev`) i plik `db.js`, ale pierwsze uruchomienie na VPS
