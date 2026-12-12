@@ -1,0 +1,22 @@
+# Blueprint Rendera — darmowy start (0 zł, bez karty płatniczej).
+# Render tworzy z tego pliku usługę web na planie free; baza danych jest
+# osobno w darmowym Neonie (Postgres), a jej adres wklejasz jako
+# zmienną DATABASE_URL przy pierwszym wdrożeniu (sync: false = Render
+# zapyta o wartość i nie zapisze jej w repozytorium).
+# NIE używamy darmowego Postgresa Rendera — wygasa po 30 dniach.
+services:
+  - type: web
+    name: oferty-pracy-i-uslugi
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      # Connection string z panelu Neona (z ?sslmode=require na końcu).
+      # Wartość podajesz tylko w panelu Rendera — nigdy w kodzie.
+      - key: DATABASE_URL
+        sync: false
