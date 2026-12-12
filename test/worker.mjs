@@ -1,0 +1,165 @@
+// Testy wersji Cloudflare Workers. Uruchom: npm run test:worker
+//
+// Handler z worker.mjs jest wywoływany bezpośrednio (bez wrangler dev),
+// a zapytania SQL trafiają do prawdziwego Postgresa w pamięci (PGlite,
+// ten sam silnik co test:postgres). Dzięki temu sprawdzamy prawdziwą
+// składnię Postgresa, RETURNING id, LOWER() LIKE i COUNT(*), a nie mock.
+// Pliki statyczne zastępuje prosty mock bindingu ASSETS.
+// Prawdziwe połączenie z Neonem i wdrożenie na Cloudflare wymagają
+// pierwszego wdrożenia (patrz TESTY.md).
+import { PGlite } from '@electric-sql/pglite';
+import worker, { createApp } from '../worker.mjs';
+
+const pg = new PGlite();
+const query = async (sql, params = []) => (await pg.query(sql, params)).rows;
+
+const app = createApp({ query });
+const env = {
+  ASSETS: {
+    async fetch(request) {
+      const { pathname } = new URL(request.url);
+      if (pathname === '/' || pathname === '/index.html') {
+        return new Response('<html lang="pl"><title>Oferty pracy i usługi</title></html>', {
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    },
+  },
+};
+
+let passed = 0;
+function check(name, cond, extra = '') {
+  if (!cond) throw new Error(`FAIL: ${name} ${extra}`);
+  passed++;
+  console.log(`  ✓ ${name}`);
+}
+async function call(method, path, body) {
+  const res = await app(new Request('https://oferty.example' + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.7' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }), env);
+  return { status: res.status, data: await res.json().catch(() => ({})) };
+}
+const inDays = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+
+try {
+  console.log('Testy: wersja Cloudflare Workers');
+
+  const home = await app(new Request('https://oferty.example/'), env);
+  check('strona główna z assets zwraca HTML', home.status === 200
+    && (await home.text()).includes('Oferty pracy i usługi'));
+
+  const spa = await app(new Request('https://oferty.example/zlecenie/1'), env);
+  check('nieznana ścieżka oddaje stronę główną (SPA)', spa.status === 200);
+
+  const health = await call('GET', '/api/health');
+  check('health zgłasza bazę postgres', health.data.ok === true && health.data.database === 'postgres');
+
+  const meta = await call('GET', '/api/meta');
+  check('meta zawiera kategorie i miejscowości',
+    meta.data.categories.includes('Łazienka') && meta.data.towns.includes('Szczecinek'));
+
+  // Brak secretu DATABASE_URL: czytelny błąd po polsku, bez wycieku sekretów.
+  const noSecret = await worker.fetch(
+    new Request('https://oferty.example/api/health'), {}, {});
+  const noSecretData = await noSecret.json();
+  check('brak DATABASE_URL zwraca 500 po polsku',
+    noSecret.status === 500 && noSecretData.error.includes('DATABASE_URL'));
+
+  // Dodanie zlecenia z terminem (dane wyraźnie testowe)
+  const created = await call('POST', '/api/jobs', {
+    title: 'TEST: Remont łazienki', category: 'Łazienka',
+    description: 'Testowe ogłoszenie: glazura, hydraulika, montaż kabiny.',
+    town: 'Szczecinek', budget_min: 8000, budget_max: 12000,
+    deadline: inDays(9), contact_name: 'Jan Testowy', phone: '600 100 200',
+  });
+  check('dodanie zlecenia zwraca 201 i kod zarządzania',
+    created.status === 201 && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(created.data.manage_code),
+    JSON.stringify(created.data));
+  const jobId = created.data.job.id;
+  const code = created.data.manage_code;
+  check('telefon w odpowiedzi jest zamaskowany',
+    !JSON.stringify(created.data.job).includes('600100200')
+    && created.data.job.phone_masked.includes('200'));
+  check('odliczanie dni do terminu = 9', created.data.job.days_left === 9);
+
+  // Walidacja + honeypot
+  const bad = await call('POST', '/api/jobs', {
+    title: 'x', category: 'Łazienka', description: 'krótki', town: 'Szczecinek',
+    deadline: inDays(-1), contact_name: 'Jan', phone: '123',
+  });
+  check('nieprawidłowe zlecenie odrzucone (400)', bad.status === 400);
+  const honeypot = await call('POST', '/api/jobs', {
+    title: 'TEST spam', category: 'Inne',
+    description: 'Wiadomość spamowa testowa numer jeden.',
+    town: 'Szczecinek', deadline: inDays(5), contact_name: 'Bot',
+    phone: '600100200', website: 'http://spam.example',
+  });
+  check('honeypot odrzuca bota (400)', honeypot.status === 400);
+
+  // Lista + filtry
+  const list = await call('GET', '/api/jobs?hide_expired=1&category=' + encodeURIComponent('Łazienka'));
+  check('lista z filtrem kategorii zawiera zlecenie', list.data.jobs.some((j) => j.id === jobId));
+  const listSearch = await call('GET', '/api/jobs?q=' + encodeURIComponent('REMONT'));
+  check('wyszukiwanie ignoruje wielkość liter', listSearch.data.jobs.some((j) => j.id === jobId));
+  const listOther = await call('GET', '/api/jobs?category=Dach');
+  check('filtr innej kategorii nie zwraca zlecenia', !listOther.data.jobs.some((j) => j.id === jobId));
+
+  // Szczegóły + pokaż telefon
+  const detail = await call('GET', `/api/jobs/${jobId}`);
+  check('szczegóły bez ofert na start', detail.data.offers.length === 0 && detail.data.job.status === 'open');
+  const reveal = await call('POST', `/api/jobs/${jobId}/reveal-phone`, {});
+  check('pokaż telefon zwraca pełny numer', reveal.data.phone === '+48600100200');
+
+  // Oferta fachowca
+  const offer = await call('POST', `/api/jobs/${jobId}/offers`, {
+    name: 'Firma Testowa', phone: '512 345 678', price: 9500,
+    start_date: inDays(3), message: 'Cena z materiałem, gwarancja 2 lata.',
+  });
+  check('złożenie oferty zwraca 201', offer.status === 201, JSON.stringify(offer.data));
+  const offerId = offer.data.offer.id;
+
+  // Wybór oferty: zły kod, potem dobry (hash Web Crypto zgodny z server.js)
+  const wrong = await call('POST', `/api/jobs/${jobId}/choose`, { offer_id: offerId, manage_code: 'ZZZZ-ZZZZ' });
+  check('wybór oferty złym kodem odrzucony (403)', wrong.status === 403);
+  const chosen = await call('POST', `/api/jobs/${jobId}/choose`, { offer_id: offerId, manage_code: code });
+  check('wybór oferty dobrym kodem działa', chosen.status === 200 && chosen.data.status === 'in_progress');
+  const after = await call('GET', `/api/jobs/${jobId}`);
+  check('zlecenie w realizacji, oferta oznaczona jako wybrana',
+    after.data.job.status === 'in_progress' && after.data.offers[0].chosen === true);
+
+  const lateOffer = await call('POST', `/api/jobs/${jobId}/offers`, {
+    name: 'Spóźniony', phone: '512345678', price: 9000, start_date: inDays(2), message: '',
+  });
+  check('oferta do zlecenia w realizacji odrzucona (409)', lateOffer.status === 409);
+
+  const closed = await call('POST', `/api/jobs/${jobId}/status`, { status: 'closed', manage_code: code });
+  check('zamknięcie zlecenia kodem działa', closed.status === 200 && closed.data.status === 'closed');
+
+  // Fachowcy: dodanie usługi + lista + telefon
+  const svc = await call('POST', '/api/services', {
+    name: 'TEST Glazurnik', category: 'Glazura i panele',
+    description: 'Układanie płytek i paneli, testowy opis usługi.',
+    town: 'Szczecinek', range_km: 30, available_from: inDays(7), phone: '600 200 300',
+  });
+  check('dodanie usługi zwraca 201', svc.status === 201, JSON.stringify(svc.data));
+  const svcList = await call('GET', '/api/services?town=Szczecinek');
+  check('lista fachowców zawiera usługę z zamaskowanym telefonem',
+    svcList.data.services.some((s) => s.id === svc.data.service.id && s.phone_masked.includes('300')));
+  const svcReveal = await call('POST', `/api/services/${svc.data.service.id}/reveal-phone`, {});
+  check('pokaż telefon fachowca działa', svcReveal.data.phone === '+48600200300');
+
+  // Rate limit reveal: limit 30/h na IP, wykorzystano 2 — dobijamy do limitu.
+  let limited = null;
+  for (let i = 0; i < 40 && !limited; i++) {
+    const r = await call('POST', `/api/jobs/${jobId}/reveal-phone`, {});
+    if (r.status === 429) limited = r;
+  }
+  check('rate limit reveal telefonu zwraca 429 po przekroczeniu limitu', Boolean(limited));
+
+  console.log(`\nWszystkie testy Workers przeszły: ${passed}/${passed}`);
+} finally {
+  await pg.close();
+}
