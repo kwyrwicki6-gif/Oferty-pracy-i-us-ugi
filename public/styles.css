@@ -55,3 +55,12 @@ button.primary:hover{background:var(--accent-dark)}
 .price{font-size:1.25rem;font-weight:800}
 .phone-btn{margin-top:8px}
 .foot{color:var(--muted);font-size:.85rem;padding-bottom:26px}
+
+.check.accept{white-space:normal;font-weight:400;align-items:flex-start}
+.check.accept input{margin-top:3px;flex:none}
+.doc h2{margin:0 0 6px}
+.doc h3{margin:20px 0 6px}
+.doc p,.doc li{color:#33424f}
+.doc ul{margin:6px 0;padding-left:20px}
+.doc a{color:var(--accent-dark)}
+.foot a{color:var(--accent-dark)}

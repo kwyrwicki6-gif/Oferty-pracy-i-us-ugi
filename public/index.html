@@ -12,7 +12,7 @@
 <header class="top">
   <div class="wrap">
     <h1>🔨 Oferty pracy i usługi</h1>
-    <p class="sub">Szczecinek i okolice do 30 km — zlecenia z terminem, oferty fachowców</p>
+    <p class="sub">Zlecenia z terminem, oferty fachowców</p>
   </div>
 </header>
 
@@ -93,6 +93,7 @@
       <label>Telefon *<input name="phone" required inputmode="tel" placeholder="np. 600 100 200"></label>
       <p class="hint">Telefon nie jest widoczny publicznie wprost — pokaże się dopiero po kliknięciu „Pokaż telefon”.</p>
       <input name="website" class="honeypot" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <label class="check accept"><input name="accept_terms" type="checkbox" required> <span>Akceptuję <a href="/regulamin" target="_blank" rel="noopener">regulamin</a> i <a href="/prywatnosc" target="_blank" rel="noopener">politykę prywatności</a> *</span></label>
       <button class="primary" type="submit">Opublikuj zlecenie</button>
       <p class="form-msg" role="status"></p>
       <div id="manage-code-box" class="code-box" hidden>
@@ -126,6 +127,7 @@
       <label>Wolny termin od<input name="available_from" type="date"></label>
       <label>Telefon *<input name="phone" required inputmode="tel" placeholder="np. 600 100 200"></label>
       <input name="website" class="honeypot" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <label class="check accept"><input name="accept_terms" type="checkbox" required> <span>Akceptuję <a href="/regulamin" target="_blank" rel="noopener">regulamin</a> i <a href="/prywatnosc" target="_blank" rel="noopener">politykę prywatności</a> *</span></label>
       <button class="primary" type="submit">Opublikuj usługę</button>
       <p class="form-msg" role="status"></p>
       <div id="service-code-box" class="code-box" hidden>
@@ -139,6 +141,7 @@
 
 <footer class="wrap foot">
   <p>Oferty pracy i usługi — Szczecinek i okolice. Zlecenia i oferty dodają użytkownicy; zawsze ustal zakres i cenę przed rozpoczęciem prac.</p>
+  <p><a href="/regulamin">Regulamin</a> | <a href="/prywatnosc">Polityka prywatności</a></p>
 </footer>
 
 <script src="/app.js"></script>

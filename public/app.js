@@ -152,7 +152,7 @@ $('#back-jobs').addEventListener('click', () => { location.hash = ''; showView('
 
 function formData(form) {
   const data = {};
-  new FormData(form).forEach((v, k) => { data[k] = typeof v === 'string' ? v.trim() : v; });
+  new FormData(form).forEach((v, k) => { data[k] = k === 'accept_terms' ? true : (typeof v === 'string' ? v.trim() : v); });
   return data;
 }
 function setMsg(form, text, ok) {
@@ -172,7 +172,7 @@ $('#job-form').addEventListener('submit', async (e) => {
     $('#manage-code').textContent = manage_code;
     $('#manage-code-box').hidden = false;
     $('#goto-job').onclick = () => { location.hash = 'job/' + job.id; };
-    form.querySelectorAll('input,textarea').forEach((i) => { if (i.name !== 'website') i.value = ''; });
+    form.querySelectorAll('input,textarea').forEach((i) => { if (i.name === 'website') return; if (i.type === 'checkbox') i.checked = false; else i.value = ''; });
   } catch (err) { setMsg(form, err.message, false); }
 });
 
