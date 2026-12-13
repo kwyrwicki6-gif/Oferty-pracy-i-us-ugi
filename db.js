@@ -40,6 +40,7 @@ function schemaSql(kind) {
     description TEXT NOT NULL,
     town TEXT NOT NULL,
     region TEXT,
+    photos TEXT,
     budget_min INTEGER,
     budget_max INTEGER,
     deadline TEXT NOT NULL,
@@ -68,6 +69,7 @@ function schemaSql(kind) {
     description TEXT NOT NULL,
     town TEXT NOT NULL,
     region TEXT,
+    photos TEXT,
     range_km INTEGER NOT NULL DEFAULT 30,
     available_from TEXT,
     phone TEXT NOT NULL,
@@ -75,13 +77,24 @@ function schemaSql(kind) {
     manage_hash TEXT,
     created_at ${createdAt}
   );
+  CREATE TABLE IF NOT EXISTS reviews (
+    id ${id},
+    service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+    author_name TEXT NOT NULL,
+    rating INTEGER NOT NULL,
+    comment TEXT NOT NULL DEFAULT '',
+    created_at ${createdAt}
+  );
   CREATE INDEX IF NOT EXISTS idx_jobs_deadline ON jobs(deadline);
+  CREATE INDEX IF NOT EXISTS idx_reviews_service ON reviews(service_id);
   CREATE INDEX IF NOT EXISTS idx_offers_job ON offers(job_id);
   ${kind === 'postgres' ? `
   ALTER TABLE services ADD COLUMN IF NOT EXISTS manage_salt TEXT;
   ALTER TABLE services ADD COLUMN IF NOT EXISTS manage_hash TEXT;
   ALTER TABLE jobs ADD COLUMN IF NOT EXISTS region TEXT;
-  ALTER TABLE services ADD COLUMN IF NOT EXISTS region TEXT;` : ''}
+  ALTER TABLE services ADD COLUMN IF NOT EXISTS region TEXT;
+  ALTER TABLE jobs ADD COLUMN IF NOT EXISTS photos TEXT;
+  ALTER TABLE services ADD COLUMN IF NOT EXISTS photos TEXT;` : ''}
 `;
 }
 
@@ -146,14 +159,16 @@ async function createSqliteDatabase(databasePath) {
   // Migracja istniejącej bazy: SQLite nie ma ADD COLUMN IF NOT EXISTS,
   // więc sprawdzamy kolumny przez PRAGMA i dokładamy brakujące.
   const serviceColumns = sqlite.prepare('PRAGMA table_info(services)').all().map((c) => c.name);
-  for (const column of ['manage_salt', 'manage_hash', 'region']) {
+  for (const column of ['manage_salt', 'manage_hash', 'region', 'photos']) {
     if (!serviceColumns.includes(column)) {
       sqlite.exec(`ALTER TABLE services ADD COLUMN ${column} TEXT`);
     }
   }
   const jobColumns = sqlite.prepare('PRAGMA table_info(jobs)').all().map((c) => c.name);
-  if (!jobColumns.includes('region')) {
-    sqlite.exec('ALTER TABLE jobs ADD COLUMN region TEXT');
+  for (const column of ['region', 'photos']) {
+    if (!jobColumns.includes(column)) {
+      sqlite.exec(`ALTER TABLE jobs ADD COLUMN ${column} TEXT`);
+    }
   }
 
   return {

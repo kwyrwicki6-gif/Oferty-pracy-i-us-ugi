@@ -58,6 +58,27 @@ czyści filtr. Obok mapy jest lista województw jako alternatywa na telefon.
 Kolumna `region` dokłada się do istniejącej bazy automatycznie przy
 starcie (migracja `ADD COLUMN IF NOT EXISTS` / `PRAGMA` dla SQLite).
 
+## Zdjęcia ogłoszeń i opinie o fachowcach
+
+Do zlecenia i usługi fachowca można dodać do 3 zdjęć. Bez zewnętrznego
+storage: przeglądarka skaluje zdjęcia canvasem do max 800 px dłuższego boku
+i kompresuje JPEG (jakość ok. 0,7), a serwer przechowuje miniatury w bazie
+(kolumna `photos`, JSON z data URL base64; walidacja: tylko JPEG, max
+400 KB na zdjęcie po dekodowaniu, limit żądania przy tworzeniu ogłoszeń
+1,5 MB). Na listach API zwraca tylko pierwsze zdjęcie i `photos_count`
+(oszczędność transferu), w szczegółach zlecenia wszystkie zdjęcia — karty
+pokazują miniaturę, szczegóły galerię. Zdjęcia usuwają się razem
+z ogłoszeniem.
+
+Klienci mogą wystawiać opinie o fachowcach po wykonanej pracy: ocena
+1–5 gwiazdek i komentarz do 50 słów (walidacja serwerowa, akceptacja
+regulaminu, rate limit). Tabela `reviews` (kasowanie usługi usuwa opinie);
+`POST /api/services/:id/reviews` dodaje opinię, `GET` zwraca listę, a lista
+usług zawiera `rating_avg` i `reviews_count` — przy fachowcu widać średnią
+gwiazdkami albo „Brak opinii”, przycisk „Opinie” rozwija listę i formularz.
+Kolumny `photos` i tabela `reviews` dokładają się do istniejącej bazy
+automatycznie przy starcie, tak jak `region`.
+
 ## Regulamin i polityka prywatności
 
 Strona ma regulamin (`/regulamin`, plik `public/regulamin.html`) i politykę

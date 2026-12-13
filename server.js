@@ -54,8 +54,9 @@ function maskPhone(phone) {
   return '••• ••• ' + last;
 }
 
-function publicJob(row) {
+function publicJob(row, { allPhotos = false } = {}) {
   return {
+    ...photosFields(row, allPhotos),
     id: row.id, title: row.title, category: row.category,
     description: row.description, town: row.town, region: row.region ?? null,
     budget_min: row.budget_min, budget_max: row.budget_max,
@@ -78,9 +79,12 @@ function publicOffer(row, chosenId) {
 
 function publicService(row) {
   return {
+    ...photosFields(row, false),
     id: row.id, name: row.name, category: row.category,
     description: row.description, town: row.town, region: row.region ?? null, range_km: row.range_km,
     available_from: row.available_from, phone_masked: maskPhone(row.phone),
+    rating_avg: row.rating_avg == null ? null : Math.round(Number(row.rating_avg) * 10) / 10,
+    reviews_count: row.reviews_count == null ? 0 : Number(row.reviews_count),
     created_at: row.created_at,
   };
 }
@@ -169,6 +173,65 @@ function reqAcceptTerms(body) {
   }
 }
 
+// Zdjęcia: do 3 miniatur JPEG (data URL base64) przechowywanych w bazie
+// jako JSON. Przeglądarka skaluje je przed wysłaniem (max 800 px, jakość
+// ok. 0,7); serwer pilnuje formatu i rozmiaru, żeby baza nie puchła.
+const MAX_PHOTOS = 3;
+const MAX_PHOTO_BYTES = 400 * 1024;
+function optPhotos(body) {
+  const v = body.photos;
+  if (v === undefined || v === null) return null;
+  if (!Array.isArray(v) || v.length > MAX_PHOTOS) {
+    throw new ApiError(400, 'Możesz dodać maksymalnie 3 zdjęcia.');
+  }
+  for (const photo of v) {
+    const m = typeof photo === 'string'
+      && photo.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/);
+    if (!m || !m[1].startsWith('/9j/')) {
+      throw new ApiError(400, 'Zdjęcie musi być plikiem JPEG. Wybierz zdjęcie jeszcze raz.');
+    }
+    const b64 = m[1];
+    const padding = b64.endsWith('==') ? 2 : (b64.endsWith('=') ? 1 : 0);
+    const bytes = Math.floor(b64.length * 3 / 4) - padding;
+    if (bytes > MAX_PHOTO_BYTES) {
+      throw new ApiError(400, 'Zdjęcie jest za duże (maksymalnie 400 KB po zmniejszeniu). Wybierz mniejsze zdjęcie.');
+    }
+  }
+  return v.length ? JSON.stringify(v) : null;
+}
+function storedPhotos(row) {
+  try {
+    const arr = JSON.parse(row.photos || '[]');
+    return Array.isArray(arr)
+      ? arr.filter((p) => typeof p === 'string' && p.startsWith('data:image/jpeg;base64,'))
+      : [];
+  } catch { return []; }
+}
+// Na listach zwracamy tylko pierwsze zdjęcie (oszczędność transferu),
+// w szczegółach zlecenia wszystkie.
+function photosFields(row, all) {
+  const photos = storedPhotos(row);
+  return { photos: all ? photos : photos.slice(0, 1), photos_count: photos.length };
+}
+function publicReview(row) {
+  return {
+    id: row.id, service_id: row.service_id, author_name: row.author_name,
+    rating: Number(row.rating), comment: row.comment, created_at: row.created_at,
+  };
+}
+function reqReview(body) {
+  reqAcceptTerms(body);
+  const authorName = reqString(body, 'author_name', 'Twoje imię', 2, 60);
+  const rating = optInt(body, 'rating', 'Ocena', 1, 5);
+  if (rating === null) throw new ApiError(400, 'Wybierz ocenę od 1 do 5 gwiazdek.');
+  const comment = typeof body.comment === 'string' ? body.comment.trim() : '';
+  if (comment.length > 500) throw new ApiError(400, 'Opinia może mieć maksymalnie 50 słów.');
+  const words = comment ? comment.split(/\s+/).filter(Boolean).length : 0;
+  if (words > 50) throw new ApiError(400, 'Opinia może mieć maksymalnie 50 słów.');
+  return { authorName, rating, comment };
+}
+
+
 // ---------- Rate limit (w pamięci, per IP) ----------
 const buckets = new Map();
 function rateLimit(ip, key, limit, windowMs) {
@@ -192,13 +255,15 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
-function readBody(req) {
+// Limit treści żądania: domyślnie 64 KB, przy tworzeniu ogłoszeń ze
+// zdjęciami (3 miniatury JPEG base64) do 1,5 MB.
+function readBody(req, maxBytes = 65536) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > 65536) { reject(new ApiError(413, 'Zbyt duża treść żądania.')); req.destroy(); return; }
+      if (size > maxBytes) { reject(new ApiError(413, 'Zbyt duża treść żądania.')); req.destroy(); return; }
       chunks.push(c);
     });
     req.on('end', () => {
@@ -275,7 +340,7 @@ async function handleApi(req, res, url) {
   // ----- Dodanie zlecenia -----
   if (req.method === 'POST' && url.pathname === '/api/jobs') {
     rateLimit(ip, 'create', 10, 10 * 60 * 1000);
-    const body = await readBody(req);
+    const body = await readBody(req, 1536 * 1024);
     checkHoneypot(body);
     reqAcceptTerms(body);
     const title = reqString(body, 'title', 'Tytuł', 5, 90);
@@ -291,13 +356,14 @@ async function handleApi(req, res, url) {
     const deadline = reqDate(body, 'deadline', 'Termin');
     const contactName = reqString(body, 'contact_name', 'Imię', 2, 60);
     const phone = reqPhone(body);
+    const photos = optPhotos(body);
     const code = generateManageCode();
     const salt = crypto.randomBytes(8).toString('hex');
     const jobId = await db.insert(`
-      INSERT INTO jobs (title, category, description, town, region, budget_min, budget_max,
+      INSERT INTO jobs (title, category, description, town, region, photos, budget_min, budget_max,
         deadline, contact_name, phone, manage_salt, manage_hash)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
-      title, category, description, town, region, budgetMin, budgetMax,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+      title, category, description, town, region, photos, budgetMin, budgetMax,
       deadline, contactName, phone, salt, hashCode(code, salt)]);
     const job = await getJob(jobId);
     return sendJson(res, 201, { job: publicJob({ ...job, offers_count: 0 }), manage_code: code });
@@ -310,7 +376,7 @@ async function handleApi(req, res, url) {
     if (!job) throw new ApiError(404, 'Nie znaleziono zlecenia.');
     const offers = await db.all('SELECT * FROM offers WHERE job_id = ? ORDER BY price ASC, id ASC', [job.id]);
     return sendJson(res, 200, {
-      job: publicJob({ ...job, offers_count: offers.length }),
+      job: publicJob({ ...job, offers_count: offers.length }, { allPhotos: true }),
       offers: offers.map((o) => publicOffer(o, job.chosen_offer_id)),
     });
   }
@@ -399,17 +465,20 @@ async function handleApi(req, res, url) {
     const q = url.searchParams;
     const where = [];
     const params = [];
-    if (q.get('category')) { where.push('category = ?'); params.push(q.get('category')); }
-    if (q.get('town')) { where.push('LOWER(town) LIKE LOWER(?)'); params.push('%' + q.get('town') + '%'); }
-    if (q.get('region')) { where.push('region = ?'); params.push(q.get('region')); }
-    const rows = await db.all(
-      `SELECT * FROM services ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT 200`,
-      params);
+    if (q.get('category')) { where.push('s.category = ?'); params.push(q.get('category')); }
+    if (q.get('town')) { where.push('LOWER(s.town) LIKE LOWER(?)'); params.push('%' + q.get('town') + '%'); }
+    if (q.get('region')) { where.push('s.region = ?'); params.push(q.get('region')); }
+    const rows = await db.all(`
+      SELECT s.*,
+        (SELECT AVG(r.rating) FROM reviews r WHERE r.service_id = s.id) AS rating_avg,
+        (SELECT COUNT(*) FROM reviews r WHERE r.service_id = s.id) AS reviews_count
+      FROM services s ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+      ORDER BY s.id DESC LIMIT 200`, params);
     return sendJson(res, 200, { services: rows.map(publicService) });
   }
   if (req.method === 'POST' && url.pathname === '/api/services') {
     rateLimit(ip, 'create', 10, 10 * 60 * 1000);
-    const body = await readBody(req);
+    const body = await readBody(req, 1536 * 1024);
     checkHoneypot(body);
     reqAcceptTerms(body);
     const name = reqString(body, 'name', 'Imię / nazwa firmy', 2, 80);
@@ -421,12 +490,13 @@ async function handleApi(req, res, url) {
     const availableFrom = body.available_from
       ? reqDate(body, 'available_from', 'Wolny termin', { allowPast: true }) : null;
     const phone = reqPhone(body);
+    const photos = optPhotos(body);
     const code = generateManageCode();
     const salt = crypto.randomBytes(8).toString('hex');
     const serviceId = await db.insert(`
-      INSERT INTO services (name, category, description, town, region, range_km, available_from, phone, manage_salt, manage_hash)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [name, category, description, town, region, rangeKm, availableFrom, phone, salt, hashCode(code, salt)]);
+      INSERT INTO services (name, category, description, town, region, photos, range_km, available_from, phone, manage_salt, manage_hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [name, category, description, town, region, photos, rangeKm, availableFrom, phone, salt, hashCode(code, salt)]);
     const row = await db.get('SELECT * FROM services WHERE id = ?', [serviceId]);
     return sendJson(res, 201, { service: publicService(row), manage_code: code });
   }
@@ -438,6 +508,28 @@ async function handleApi(req, res, url) {
     if (!row) throw new ApiError(404, 'Nie znaleziono usługi.');
     return sendJson(res, 200, { phone: row.phone });
   }
+  // ----- Opinie o fachowcu -----
+  const svcReviews = url.pathname.match(/^\/api\/services\/(\d+)\/reviews$/);
+  if (req.method === 'GET' && svcReviews) {
+    const svc = await db.get('SELECT id FROM services WHERE id = ?', [Number(svcReviews[1])]);
+    if (!svc) throw new ApiError(404, 'Nie znaleziono usługi.');
+    const rows = await db.all(
+      'SELECT * FROM reviews WHERE service_id = ? ORDER BY id DESC LIMIT 100', [svc.id]);
+    return sendJson(res, 200, { reviews: rows.map(publicReview) });
+  }
+  if (req.method === 'POST' && svcReviews) {
+    rateLimit(ip, 'review', 10, 10 * 60 * 1000);
+    const body = await readBody(req);
+    checkHoneypot(body);
+    const svc = await db.get('SELECT id FROM services WHERE id = ?', [Number(svcReviews[1])]);
+    if (!svc) throw new ApiError(404, 'Nie znaleziono usługi.');
+    const { authorName, rating, comment } = reqReview(body);
+    const reviewId = await db.insert(
+      'INSERT INTO reviews (service_id, author_name, rating, comment) VALUES (?, ?, ?, ?)',
+      [svc.id, authorName, rating, comment]);
+    const row = await db.get('SELECT * FROM reviews WHERE id = ?', [reviewId]);
+    return sendJson(res, 201, { review: publicReview(row) });
+  }
   const svcDelete = url.pathname.match(/^\/api\/services\/(\d+)(?:\/delete)?$/);
   if ((req.method === 'POST' && url.pathname.endsWith('/delete') && svcDelete)
       || (req.method === 'DELETE' && svcDelete)) {
@@ -446,6 +538,7 @@ async function handleApi(req, res, url) {
     const row = await db.get('SELECT * FROM services WHERE id = ?', [Number(svcDelete[1])]);
     if (!row) throw new ApiError(404, 'Nie znaleziono usługi.');
     requireManageCode(row, body.manage_code);
+    await db.run('DELETE FROM reviews WHERE service_id = ?', [row.id]);
     await db.run('DELETE FROM services WHERE id = ?', [row.id]);
     return sendJson(res, 200, { ok: true, deleted: true });
   }
