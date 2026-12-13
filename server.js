@@ -21,7 +21,7 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const CATEGORIES = [
   'Łazienka', 'Kuchnia', 'Pokój / malowanie', 'Garaż / budowa', 'Dach',
-  'Hydraulika', 'Elektryka', 'Glazura i panele', 'Mechanika samochodowa', 'Edyta', 'Inne',
+  'Hydraulika', 'Elektryka', 'Glazura i panele', 'Mechanika samochodowa', 'Inne',
 ];
 const TOWNS = [
   'Szczecinek', 'Borne Sulinowo', 'Barwice', 'Biały Bór', 'Grzmiąca',
