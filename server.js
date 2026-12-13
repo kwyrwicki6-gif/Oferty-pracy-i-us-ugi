@@ -150,6 +150,12 @@ function checkHoneypot(body) {
   if (body.website) throw new ApiError(400, 'Nie udało się wysłać formularza.');
 }
 
+function reqAcceptTerms(body) {
+  if (body.accept_terms !== true && body.accept_terms !== 'true') {
+    throw new ApiError(400, 'Aby dodać ogłoszenie, zaakceptuj regulamin i politykę prywatności.');
+  }
+}
+
 // ---------- Rate limit (w pamięci, per IP) ----------
 const buckets = new Map();
 function rateLimit(ip, key, limit, windowMs) {
@@ -193,7 +199,8 @@ function readBody(req) {
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 function serveStatic(req, res, urlPath) {
-  const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+  const clean = { '/regulamin': 'regulamin.html', '/prywatnosc': 'prywatnosc.html' }[urlPath];
+  const rel = urlPath === '/' ? 'index.html' : (clean || urlPath.replace(/^\/+/, ''));
   const file = path.join(PUBLIC_DIR, rel);
   if (!file.startsWith(PUBLIC_DIR) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
     // SPA: nieznane ścieżki oddają stronę główną
@@ -256,6 +263,7 @@ async function handleApi(req, res, url) {
     rateLimit(ip, 'create', 10, 10 * 60 * 1000);
     const body = await readBody(req);
     checkHoneypot(body);
+    reqAcceptTerms(body);
     const title = reqString(body, 'title', 'Tytuł', 5, 90);
     const category = reqCategory(body);
     const description = reqString(body, 'description', 'Opis', 20, 2000);
@@ -387,6 +395,7 @@ async function handleApi(req, res, url) {
     rateLimit(ip, 'create', 10, 10 * 60 * 1000);
     const body = await readBody(req);
     checkHoneypot(body);
+    reqAcceptTerms(body);
     const name = reqString(body, 'name', 'Imię / nazwa firmy', 2, 80);
     const category = reqCategory(body);
     const description = reqString(body, 'description', 'Opis usług', 10, 1000);

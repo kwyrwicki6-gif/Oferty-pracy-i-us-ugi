@@ -26,6 +26,17 @@
   status = 200
   force = true
 
+# Strony prawne pod czystymi adresami.
+[[redirects]]
+  from = "/regulamin"
+  to = "/regulamin.html"
+  status = 200
+
+[[redirects]]
+  from = "/prywatnosc"
+  to = "/prywatnosc.html"
+  status = 200
+
 # SPA: nieznane ścieżki oddają stronę główną (istniejące pliki
 # statyczne mają pierwszeństwo, bo brak force).
 [[redirects]]

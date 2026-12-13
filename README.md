@@ -44,6 +44,18 @@ na końcu jako opcja na później, gdy aplikacja urośnie.
 - Baza startuje **pusta** (żadnych przykładowych ogłoszeń). Tabele tworzą się
   same przy pierwszym uruchomieniu — nic nie trzeba zakładać ręcznie.
 
+## Regulamin i polityka prywatności
+
+Strona ma regulamin (`/regulamin`, plik `public/regulamin.html`) i politykę
+prywatności (`/prywatnosc`, plik `public/prywatnosc.html`) po polsku, prostym
+językiem — linki są w stopce strony głównej. Przy dodawaniu zlecenia i usługi
+wymagany jest checkbox „Akceptuję regulamin i politykę prywatności”;
+serwer odrzuca ogłoszenie bez pola `accept_terms: true` (błąd 400) we
+wszystkich trybach (Node, Workers, Netlify). Dokumenty mają charakter
+informacyjny; administratorem jest właściciel strony („administrator strony”,
+kontakt przez jego ogłoszenie w zakładce Fachowcy). Strona nie używa cookies
+śledzących ani analityki.
+
 ## Darmowy start: Netlify + Neon (0 zł, bez karty)
 
 To jest **zalecana droga startu**. Render wymaga karty płatniczej do

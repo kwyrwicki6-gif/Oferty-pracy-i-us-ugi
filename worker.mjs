@@ -201,6 +201,12 @@ function checkHoneypot(body) {
   if (body.website) throw new ApiError(400, 'Nie udało się wysłać formularza.');
 }
 
+function reqAcceptTerms(body) {
+  if (body.accept_terms !== true && body.accept_terms !== 'true') {
+    throw new ApiError(400, 'Aby dodać ogłoszenie, zaakceptuj regulamin i politykę prywatności.');
+  }
+}
+
 // ---------- Rate limit ----------
 // W pamięci isolate'a Workers (best effort): isolate'y są efemeryczne i może
 // ich być kilka, więc limit nie jest globalny jak na jednym serwerze Node.
@@ -319,6 +325,7 @@ export function createApp({ query }) {
       rateLimit(ip, 'create', 10, 10 * 60 * 1000);
       const body = await readBody(request);
       checkHoneypot(body);
+      reqAcceptTerms(body);
       const title = reqString(body, 'title', 'Tytuł', 5, 90);
       const category = reqCategory(body);
       const description = reqString(body, 'description', 'Opis', 20, 2000);
@@ -458,6 +465,7 @@ export function createApp({ query }) {
       rateLimit(ip, 'create', 10, 10 * 60 * 1000);
       const body = await readBody(request);
       checkHoneypot(body);
+      reqAcceptTerms(body);
       const name = reqString(body, 'name', 'Imię / nazwa firmy', 2, 80);
       const category = reqCategory(body);
       const description = reqString(body, 'description', 'Opis usług', 10, 1000);
@@ -509,6 +517,8 @@ export function createApp({ query }) {
       // Przy run_worker_first tylko dla /api/* ten kod zwykle nie jest
       // wywoływany dla statyków, ale zostaje jako bezpieczny fallback.
       if (env && env.ASSETS) {
+        const clean = { '/regulamin': '/regulamin.html', '/prywatnosc': '/prywatnosc.html' }[url.pathname];
+        if (clean) return env.ASSETS.fetch(new Request(new URL(clean, url), request));
         const assetResponse = await env.ASSETS.fetch(request);
         if (assetResponse.status !== 404) return assetResponse;
         // SPA: nieznane ścieżki oddają stronę główną.
