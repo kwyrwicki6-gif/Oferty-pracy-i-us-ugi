@@ -70,7 +70,8 @@ try {
 
   const meta = await call('GET', '/api/meta');
   check('meta zawiera kategorie i miejscowości',
-    meta.data.categories.includes('Łazienka') && meta.data.towns.includes('Szczecinek'));
+    meta.data.categories.includes('Łazienka') && meta.data.towns.includes('Szczecinek')
+    && meta.data.regions.length === 16 && meta.data.regions.includes('zachodniopomorskie') && meta.data.regions.includes('mazowieckie'));
 
   // Ścieżka po przekierowaniu Netlify też działa end-to-end.
   const viaFunction = await call('GET', '/.netlify/functions/api/jobs?hide_expired=1');
@@ -82,7 +83,7 @@ try {
     accept_terms: true,
     title: 'TEST: Malowanie pokoju', category: 'Pokój / malowanie',
     description: 'Testowe ogłoszenie: malowanie pokoju, grunt i dwie warstwy.',
-    town: 'Szczecinek', budget_min: 1000, budget_max: 1500,
+    town: 'Szczecinek', region: 'zachodniopomorskie', budget_min: 1000, budget_max: 1500,
     deadline: inDays(9), contact_name: 'Anna Testowa', phone: '600 100 200',
   });
   check('dodanie zlecenia zwraca 201 i kod zarządzania',
@@ -94,6 +95,7 @@ try {
     !JSON.stringify(created.data.job).includes('600100200')
     && created.data.job.phone_masked.includes('200'));
   check('odliczanie dni do terminu = 9', created.data.job.days_left === 9);
+  check('zlecenie zwraca województwo', created.data.job.region === 'zachodniopomorskie');
 
   const bad = await call('POST', '/api/jobs', {
     title: 'x', category: 'Dach', description: 'krótki', town: 'Szczecinek',
@@ -119,10 +121,20 @@ try {
     town: 'Szczecinek', range_km: 30, phone: '600 200 300',
   });
   check('usługa bez akceptacji regulaminu odrzucona (400)', svcNoTerms.status === 400);
+  const badRegion = await call('POST', '/api/jobs', {
+    accept_terms: true, title: 'TEST złe województwo', category: 'Inne', region: 'nibylandia',
+    description: 'Testowe ogłoszenie z nieprawidłowym województwem.',
+    town: 'Szczecinek', deadline: inDays(5), contact_name: 'Jan Testowy', phone: '600100200',
+  });
+  check('zlecenie z błędnym województwem odrzucone (400)', badRegion.status === 400);
 
   const list = await call('GET', '/api/jobs?hide_expired=1&category='
     + encodeURIComponent('Pokój / malowanie'));
   check('lista z filtrem kategorii zawiera zlecenie', list.data.jobs.some((j) => j.id === jobId));
+  const listRegion = await call('GET', '/api/jobs?region=' + encodeURIComponent('zachodniopomorskie'));
+  check('filtr województwa zwraca zlecenie z regionem', listRegion.data.jobs.some((j) => j.id === jobId && j.region === 'zachodniopomorskie'));
+  const listRegionOther = await call('GET', '/api/jobs?region=mazowieckie');
+  check('filtr innego województwa nie zwraca zlecenia', !listRegionOther.data.jobs.some((j) => j.id === jobId));
 
   const detail = await call('GET', `/api/jobs/${jobId}`);
   check('szczegóły bez ofert na start', detail.data.offers.length === 0 && detail.data.job.status === 'open');
@@ -151,11 +163,16 @@ try {
     accept_terms: true,
     name: 'TEST Malarz', category: 'Pokój / malowanie',
     description: 'Malowanie mieszkań, testowy opis usługi.',
-    town: 'Szczecinek', range_km: 30, available_from: inDays(7), phone: '600 200 300',
+    town: 'Szczecinek', region: 'zachodniopomorskie', range_km: 30, available_from: inDays(7), phone: '600 200 300',
   });
   check('dodanie usługi zwraca 201 i kod zarządzania', svc.status === 201 && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(svc.data.manage_code), JSON.stringify(svc.data));
   const svcReveal = await call('POST', `/api/services/${svc.data.service.id}/reveal-phone`, {});
   check('pokaż telefon fachowca działa', svcReveal.data.phone === '+48600200300');
+  check('usługa zwraca województwo', svc.data.service.region === 'zachodniopomorskie');
+  const svcRegion = await call('GET', '/api/services?region=' + encodeURIComponent('zachodniopomorskie'));
+  check('filtr województwa zwraca usługę', svcRegion.data.services.some((x) => x.id === svc.data.service.id));
+  const svcRegionOther = await call('GET', '/api/services?region=mazowieckie');
+  check('filtr innego województwa nie zwraca usługi', !svcRegionOther.data.services.some((x) => x.id === svc.data.service.id));
 
 
   // Kasowanie ogłoszeń kodem zarządzania

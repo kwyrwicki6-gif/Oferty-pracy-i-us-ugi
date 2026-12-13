@@ -58,14 +58,15 @@ try {
     health.data.ok === true && health.data.database === (pgUrl ? 'postgres' : 'sqlite'));
 
   const meta = await call('GET', '/api/meta');
-  check('meta zawiera kategorie i miejscowości', meta.data.categories.includes('Łazienka') && meta.data.towns.includes('Szczecinek'));
+  check('meta zawiera kategorie i miejscowości', meta.data.categories.includes('Łazienka') && meta.data.towns.includes('Szczecinek')
+    && meta.data.regions.length === 16 && meta.data.regions.includes('zachodniopomorskie') && meta.data.regions.includes('mazowieckie'));
 
   // Dodanie zlecenia z terminem (dane wyraźnie testowe)
   const created = await call('POST', '/api/jobs', {
     accept_terms: true,
     title: 'TEST: Remont łazienki', category: 'Łazienka',
     description: 'Testowe ogłoszenie: glazura, hydraulika, montaż kabiny.',
-    town: 'Szczecinek', budget_min: 8000, budget_max: 12000,
+    town: 'Szczecinek', region: 'zachodniopomorskie', budget_min: 8000, budget_max: 12000,
     deadline: inDays(9), contact_name: 'Jan Testowy', phone: '600 100 200',
   });
   check('dodanie zlecenia zwraca 201 i kod zarządzania', created.status === 201 && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(created.data.manage_code), JSON.stringify(created.data));
@@ -73,6 +74,7 @@ try {
   const code = created.data.manage_code;
   check('telefon w odpowiedzi jest zamaskowany', !JSON.stringify(created.data.job).includes('600100200') && created.data.job.phone_masked.includes('200'));
   check('odliczanie dni do terminu = 9', created.data.job.days_left === 9);
+  check('zlecenie zwraca województwo', created.data.job.region === 'zachodniopomorskie');
 
   // Walidacja
   const bad = await call('POST', '/api/jobs', { title: 'x', category: 'Łazienka', description: 'krótki', town: 'Szczecinek', deadline: inDays(-1), contact_name: 'Jan', phone: '123' });
@@ -94,6 +96,12 @@ try {
     town: 'Szczecinek', range_km: 30, phone: '600 200 300',
   });
   check('usługa bez akceptacji regulaminu odrzucona (400)', svcNoTerms.status === 400);
+  const badRegion = await call('POST', '/api/jobs', {
+    accept_terms: true, title: 'TEST złe województwo', category: 'Inne', region: 'nibylandia',
+    description: 'Testowe ogłoszenie z nieprawidłowym województwem.',
+    town: 'Szczecinek', deadline: inDays(5), contact_name: 'Jan Testowy', phone: '600100200',
+  });
+  check('zlecenie z błędnym województwem odrzucone (400)', badRegion.status === 400);
 
   // Lista + filtry
   const list = await call('GET', '/api/jobs?hide_expired=1&category=' + encodeURIComponent('Łazienka'));
@@ -102,6 +110,10 @@ try {
   check('wyszukiwanie ignoruje wielkość liter', listSearch.data.jobs.some((j) => j.id === jobId));
   const listOther = await call('GET', '/api/jobs?category=Dach');
   check('filtr innej kategorii nie zwraca zlecenia', !listOther.data.jobs.some((j) => j.id === jobId));
+  const listRegion = await call('GET', '/api/jobs?region=' + encodeURIComponent('zachodniopomorskie'));
+  check('filtr województwa zwraca zlecenie z regionem', listRegion.data.jobs.some((j) => j.id === jobId && j.region === 'zachodniopomorskie'));
+  const listRegionOther = await call('GET', '/api/jobs?region=mazowieckie');
+  check('filtr innego województwa nie zwraca zlecenia', !listRegionOther.data.jobs.some((j) => j.id === jobId));
 
   // Szczegóły + pokaż telefon
   const detail = await call('GET', `/api/jobs/${jobId}`);
@@ -140,7 +152,7 @@ try {
     accept_terms: true,
     name: 'TEST Glazurnik', category: 'Glazura i panele',
     description: 'Układanie płytek i paneli, testowy opis usługi.',
-    town: 'Szczecinek', range_km: 30, available_from: inDays(7), phone: '600 200 300',
+    town: 'Szczecinek', region: 'zachodniopomorskie', range_km: 30, available_from: inDays(7), phone: '600 200 300',
   });
   check('dodanie usługi zwraca 201 i kod zarządzania', svc.status === 201 && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(svc.data.manage_code), JSON.stringify(svc.data));
   const svcList = await call('GET', '/api/services?town=Szczecinek');
@@ -148,6 +160,11 @@ try {
     svcList.data.services.some((s) => s.id === svc.data.service.id && s.phone_masked.includes('300')));
   const svcReveal = await call('POST', `/api/services/${svc.data.service.id}/reveal-phone`, {});
   check('pokaż telefon fachowca działa', svcReveal.data.phone === '+48600200300');
+  check('usługa zwraca województwo', svc.data.service.region === 'zachodniopomorskie');
+  const svcRegion = await call('GET', '/api/services?region=' + encodeURIComponent('zachodniopomorskie'));
+  check('filtr województwa zwraca usługę', svcRegion.data.services.some((x) => x.id === svc.data.service.id));
+  const svcRegionOther = await call('GET', '/api/services?region=mazowieckie');
+  check('filtr innego województwa nie zwraca usługi', !svcRegionOther.data.services.some((x) => x.id === svc.data.service.id));
 
 
   // Kasowanie ogłoszeń kodem zarządzania
