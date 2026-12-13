@@ -19,7 +19,7 @@ const env = {
     async fetch(request) {
       const { pathname } = new URL(request.url);
       if (pathname === '/' || pathname === '/index.html') {
-        return new Response('<html lang="pl"><title>Oferty pracy i usługi</title></html>', {
+        return new Response('<html lang="pl"><title>Fucha</title></html>', {
           headers: { 'Content-Type': 'text/html; charset=utf-8' },
         });
       }
@@ -51,7 +51,7 @@ try {
 
   const home = await app(new Request('https://oferty.example/'), env);
   check('strona główna z assets zwraca HTML', home.status === 200
-    && (await home.text()).includes('Oferty pracy i usługi'));
+    && (await home.text()).includes('Fucha'));
 
   const spa = await app(new Request('https://oferty.example/zlecenie/1'), env);
   check('nieznana ścieżka oddaje stronę główną (SPA)', spa.status === 200);
