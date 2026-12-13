@@ -33,15 +33,17 @@ function check(name, cond, extra = '') {
   passed++;
   console.log(`  ✓ ${name}`);
 }
-async function call(method, path, body) {
+async function call(method, path, body, ip) {
   const res = await fetch(base + path, {
     method,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(ip ? { 'x-forwarded-for': ip } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return { status: res.status, data: await res.json().catch(() => ({})) };
 }
 const inDays = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+const TEST_PHOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==';
+
 
 try {
   for (let i = 0; i < 50; i++) {
@@ -68,6 +70,7 @@ try {
     description: 'Testowe ogłoszenie: glazura, hydraulika, montaż kabiny.',
     town: 'Szczecinek', region: 'zachodniopomorskie', budget_min: 8000, budget_max: 12000,
     deadline: inDays(9), contact_name: 'Jan Testowy', phone: '600 100 200',
+    photos: [TEST_PHOTO, TEST_PHOTO],
   });
   check('dodanie zlecenia zwraca 201 i kod zarządzania', created.status === 201 && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(created.data.manage_code), JSON.stringify(created.data));
   const jobId = created.data.job.id;
@@ -75,6 +78,9 @@ try {
   check('telefon w odpowiedzi jest zamaskowany', !JSON.stringify(created.data.job).includes('600100200') && created.data.job.phone_masked.includes('200'));
   check('odliczanie dni do terminu = 9', created.data.job.days_left === 9);
   check('zlecenie zwraca województwo', created.data.job.region === 'zachodniopomorskie');
+  check('zlecenie ze zdjęciami: lista zwraca 1 zdjęcie i liczbę 2',
+    created.data.job.photos.length === 1 && created.data.job.photos_count === 2
+    && created.data.job.photos[0].startsWith('data:image/jpeg;base64,'));
 
   // Walidacja
   const bad = await call('POST', '/api/jobs', { title: 'x', category: 'Łazienka', description: 'krótki', town: 'Szczecinek', deadline: inDays(-1), contact_name: 'Jan', phone: '123' });
@@ -102,6 +108,27 @@ try {
     town: 'Szczecinek', deadline: inDays(5), contact_name: 'Jan Testowy', phone: '600100200',
   });
   check('zlecenie z błędnym województwem odrzucone (400)', badRegion.status === 400);
+  const badPhoto = await call('POST', '/api/jobs', {
+    accept_terms: true, title: 'TEST złe zdjęcie', category: 'Inne',
+    description: 'Testowe ogłoszenie z nieprawidłowym zdjęciem.',
+    town: 'Szczecinek', deadline: inDays(5), contact_name: 'Jan Testowy', phone: '600100200',
+    photos: ['data:image/png;base64,iVBORw0KGgo='],
+  }, '198.51.100.10');
+  check('zlecenie ze zdjęciem innym niż JPEG odrzucone (400)', badPhoto.status === 400);
+  const bigPhoto = await call('POST', '/api/jobs', {
+    accept_terms: true, title: 'TEST za duże zdjęcie', category: 'Inne',
+    description: 'Testowe ogłoszenie z za dużym zdjęciem.',
+    town: 'Szczecinek', deadline: inDays(5), contact_name: 'Jan Testowy', phone: '600100200',
+    photos: ['data:image/jpeg;base64,/9j/' + 'A'.repeat(600000)],
+  }, '198.51.100.11');
+  check('zlecenie z za dużym zdjęciem odrzucone (400)', bigPhoto.status === 400);
+  const manyPhotos = await call('POST', '/api/jobs', {
+    accept_terms: true, title: 'TEST za dużo zdjęć', category: 'Inne',
+    description: 'Testowe ogłoszenie z czterema zdjęciami.',
+    town: 'Szczecinek', deadline: inDays(5), contact_name: 'Jan Testowy', phone: '600100200',
+    photos: [TEST_PHOTO, TEST_PHOTO, TEST_PHOTO, TEST_PHOTO],
+  }, '198.51.100.12');
+  check('zlecenie z więcej niż 3 zdjęciami odrzucone (400)', manyPhotos.status === 400);
 
   // Lista + filtry
   const list = await call('GET', '/api/jobs?hide_expired=1&category=' + encodeURIComponent('Łazienka'));
@@ -118,6 +145,7 @@ try {
   // Szczegóły + pokaż telefon
   const detail = await call('GET', `/api/jobs/${jobId}`);
   check('szczegóły bez ofert na start', detail.data.offers.length === 0 && detail.data.job.status === 'open');
+  check('szczegóły zlecenia zwracają wszystkie zdjęcia', detail.data.job.photos.length === 2);
   const reveal = await call('POST', `/api/jobs/${jobId}/reveal-phone`, {});
   check('pokaż telefon zwraca pełny numer', reveal.data.phone === '+48600100200');
 
@@ -153,6 +181,7 @@ try {
     name: 'TEST Glazurnik', category: 'Glazura i panele',
     description: 'Układanie płytek i paneli, testowy opis usługi.',
     town: 'Szczecinek', region: 'zachodniopomorskie', range_km: 30, available_from: inDays(7), phone: '600 200 300',
+    photos: [TEST_PHOTO],
   });
   check('dodanie usługi zwraca 201 i kod zarządzania', svc.status === 201 && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(svc.data.manage_code), JSON.stringify(svc.data));
   const svcList = await call('GET', '/api/services?town=Szczecinek');
@@ -161,11 +190,40 @@ try {
   const svcReveal = await call('POST', `/api/services/${svc.data.service.id}/reveal-phone`, {});
   check('pokaż telefon fachowca działa', svcReveal.data.phone === '+48600200300');
   check('usługa zwraca województwo', svc.data.service.region === 'zachodniopomorskie');
+  check('usługa ze zdjęciem i bez opinii na start',
+    svc.data.service.photos.length === 1 && svc.data.service.photos_count === 1
+    && svc.data.service.rating_avg === null && svc.data.service.reviews_count === 0);
   const svcRegion = await call('GET', '/api/services?region=' + encodeURIComponent('zachodniopomorskie'));
   check('filtr województwa zwraca usługę', svcRegion.data.services.some((x) => x.id === svc.data.service.id));
   const svcRegionOther = await call('GET', '/api/services?region=mazowieckie');
   check('filtr innego województwa nie zwraca usługi', !svcRegionOther.data.services.some((x) => x.id === svc.data.service.id));
 
+
+  // Opinie o fachowcu
+  const review1 = await call('POST', `/api/services/${svc.data.service.id}/reviews`, {
+    accept_terms: true, author_name: 'Anna Testowa', rating: 5,
+    comment: 'Szybko, czysto i zgodnie z ustaleniami. Polecam!',
+  });
+  check('dodanie opinii zwraca 201', review1.status === 201 && review1.data.review.rating === 5, JSON.stringify(review1.data));
+  const review2 = await call('POST', `/api/services/${svc.data.service.id}/reviews`, {
+    accept_terms: true, author_name: 'Piotr Testowy', rating: 4, comment: 'Dobra robota, drobne opóźnienie.',
+  });
+  check('druga opinia zwraca 201', review2.status === 201);
+  const longReview = await call('POST', `/api/services/${svc.data.service.id}/reviews`, {
+    accept_terms: true, author_name: 'Anna Testowa', rating: 5, comment: 'słowo '.repeat(51).trim(),
+  });
+  check('opinia powyżej 50 słów odrzucona (400)', longReview.status === 400);
+  const badRating = await call('POST', `/api/services/${svc.data.service.id}/reviews`, {
+    accept_terms: true, author_name: 'Anna Testowa', rating: 6, comment: 'Za wysoka ocena.',
+  });
+  check('ocena poza skalą 1-5 odrzucona (400)', badRating.status === 400);
+  const reviewList = await call('GET', `/api/services/${svc.data.service.id}/reviews`);
+  check('lista opinii zwraca 2 opinie', reviewList.data.reviews.length === 2
+    && reviewList.data.reviews[0].author_name === 'Piotr Testowy');
+  const svcRated = await call('GET', '/api/services?town=Szczecinek');
+  const rated = svcRated.data.services.find((s) => s.id === svc.data.service.id);
+  check('lista usług zwraca średnią ocenę 4,5 i liczbę opinii',
+    rated && rated.rating_avg === 4.5 && rated.reviews_count === 2, JSON.stringify(rated));
 
   // Kasowanie ogłoszeń kodem zarządzania
   const svcWrongDelete = await call('POST', `/api/services/${svc.data.service.id}/delete`, { manage_code: 'ZZZZ-ZZZZ' });
@@ -174,6 +232,8 @@ try {
   check('kasowanie usługi dobrym kodem działa', svcDelete.status === 200 && svcDelete.data.deleted === true);
   const svcAfterDelete = await call('GET', '/api/services?town=Szczecinek');
   check('usunięta usługa nie widnieje na liście', !svcAfterDelete.data.services.some((s) => s.id === svc.data.service.id));
+  const reviewsAfterDelete = await call('GET', `/api/services/${svc.data.service.id}/reviews`);
+  check('opinie usuniętej usługi zwracają 404', reviewsAfterDelete.status === 404);
 
   const job2 = await call('POST', '/api/jobs', {
     accept_terms: true,
