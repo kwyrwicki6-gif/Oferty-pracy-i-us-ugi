@@ -1,4 +1,4 @@
-# Oferty pracy i usługi
+# Fucha
 
 Publiczna aplikacja webowa (mobile-first, po polsku): klienci dodają zlecenia
 z terminem (łazienka, kuchnia, pokój, garaż, dach, hydraulika, elektryka,
