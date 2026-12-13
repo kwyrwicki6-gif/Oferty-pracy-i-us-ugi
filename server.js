@@ -275,7 +275,7 @@ function readBody(req, maxBytes = 65536) {
   });
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.ico': 'image/x-icon' };
 function serveStatic(req, res, urlPath) {
   const clean = { '/regulamin': 'regulamin.html', '/prywatnosc': 'prywatnosc.html' }[urlPath];
   const rel = urlPath === '/' ? 'index.html' : (clean || urlPath.replace(/^\/+/, ''));

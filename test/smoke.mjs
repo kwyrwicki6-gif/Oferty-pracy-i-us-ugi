@@ -50,10 +50,10 @@ try {
     try { const r = await fetch(base + '/api/health'); if (r.ok) break; } catch {}
     await new Promise((r) => setTimeout(r, 200));
   }
-  console.log('Testy: Oferty pracy i usługi');
+  console.log('Testy: Fucha');
 
   const home = await fetch(base + '/');
-  check('strona główna zwraca HTML', home.status === 200 && (await home.text()).includes('Oferty pracy i usługi'));
+  check('strona główna zwraca HTML', home.status === 200 && (await home.text()).includes('Fucha'));
 
   const health = await call('GET', '/api/health');
   check(`health zgłasza bazę: ${pgUrl ? 'postgres' : 'sqlite'}`,
