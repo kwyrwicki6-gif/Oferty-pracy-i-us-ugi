@@ -79,6 +79,7 @@ try {
 
   // Dodanie zlecenia z terminem (dane wyraźnie testowe)
   const created = await call('POST', '/api/jobs', {
+    accept_terms: true,
     title: 'TEST: Malowanie pokoju', category: 'Pokój / malowanie',
     description: 'Testowe ogłoszenie: malowanie pokoju, grunt i dwie warstwy.',
     town: 'Szczecinek', budget_min: 1000, budget_max: 1500,
@@ -106,6 +107,18 @@ try {
     phone: '600100200', website: 'http://spam.example',
   });
   check('honeypot odrzuca bota (400)', honeypot.status === 400);
+  const noTerms = await call('POST', '/api/jobs', {
+    title: 'TEST bez regulaminu', category: 'Inne',
+    description: 'Testowe ogłoszenie bez akceptacji regulaminu.',
+    town: 'Szczecinek', deadline: inDays(5), contact_name: 'Jan Testowy', phone: '600100200',
+  });
+  check('zlecenie bez akceptacji regulaminu odrzucone (400)', noTerms.status === 400);
+  const svcNoTerms = await call('POST', '/api/services', {
+    name: 'TEST Bez Regulaminu', category: 'Inne',
+    description: 'Testowa usługa bez akceptacji regulaminu.',
+    town: 'Szczecinek', range_km: 30, phone: '600 200 300',
+  });
+  check('usługa bez akceptacji regulaminu odrzucona (400)', svcNoTerms.status === 400);
 
   const list = await call('GET', '/api/jobs?hide_expired=1&category='
     + encodeURIComponent('Pokój / malowanie'));
@@ -135,6 +148,7 @@ try {
   check('zamknięcie zlecenia kodem działa', closed.status === 200 && closed.data.status === 'closed');
 
   const svc = await call('POST', '/api/services', {
+    accept_terms: true,
     name: 'TEST Malarz', category: 'Pokój / malowanie',
     description: 'Malowanie mieszkań, testowy opis usługi.',
     town: 'Szczecinek', range_km: 30, available_from: inDays(7), phone: '600 200 300',
@@ -153,6 +167,7 @@ try {
   check('usunięta usługa nie widnieje na liście', !svcAfterDelete.data.services.some((s) => s.id === svc.data.service.id));
 
   const job2 = await call('POST', '/api/jobs', {
+    accept_terms: true,
     title: 'TEST: Ogłoszenie do usunięcia', category: 'Inne',
     description: 'Testowe ogłoszenie przeznaczone do skasowania kodem.',
     town: 'Szczecinek', deadline: inDays(5), contact_name: 'Jan Testowy', phone: '600 100 200',
