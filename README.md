@@ -1,9 +1,10 @@
-# Oferty pracy i usługi — Szczecinek i okolice
+# Oferty pracy i usługi
 
 Publiczna aplikacja webowa (mobile-first, po polsku): klienci dodają zlecenia
 z terminem (łazienka, kuchnia, pokój, garaż, dach, hydraulika, elektryka,
 glazura/panele, mechanika), fachowcy składają oferty z ceną i terminem startu,
-klient wybiera ofertę kodem zarządzania. Obszar: Szczecinek i okolice do 30 km.
+klient wybiera ofertę kodem zarządzania. Serwis działa na całą Polskę —
+ogłoszenia mają województwo, a nad listą zleceń jest klikalna mapka Polski.
 
 **Start publiczny kosztuje 0 zł i nie wymaga karty płatniczej** — patrz
 sekcja [Darmowy start: Netlify + Neon](#darmowy-start-netlify--neon-0-zł-bez-karty)
@@ -43,6 +44,19 @@ na końcu jako opcja na później, gdy aplikacja urośnie.
   Brak sekretów w kodzie — konfiguracja tylko ze zmiennych środowiskowych.
 - Baza startuje **pusta** (żadnych przykładowych ogłoszeń). Tabele tworzą się
   same przy pierwszym uruchomieniu — nic nie trzeba zakładać ręcznie.
+
+## Województwa i mapka Polski
+
+Każde zlecenie i usługa fachowca ma województwo (jedno z 16, lista w
+`/api/meta` jako `regions`; formularze wymagają wyboru, API odrzuca
+nieprawidłową wartość błędem 400, a ogłoszenia dodane przed tą zmianą mają
+puste województwo i działają dalej). Nad listą zleceń jest interaktywna
+mapa Polski (SVG wbudowane w stronę, bez bibliotek i bez pobierania danych
+z sieci): kliknięcie województwa filtruje zlecenia i fachowców
+(`?region=...` w API), ponowne kliknięcie albo przycisk „Cała Polska”
+czyści filtr. Obok mapy jest lista województw jako alternatywa na telefon.
+Kolumna `region` dokłada się do istniejącej bazy automatycznie przy
+starcie (migracja `ADD COLUMN IF NOT EXISTS` / `PRAGMA` dla SQLite).
 
 ## Regulamin i polityka prywatności
 

@@ -21,6 +21,12 @@ const TOWNS = [
   'Szczecinek', 'Borne Sulinowo', 'Barwice', 'Biały Bór', 'Grzmiąca',
   'Czaplinek', 'Parsęcko', 'Turowo', 'Jelenino', 'Krągi', 'Inna miejscowość',
 ];
+const REGIONS = [
+  'dolnośląskie', 'kujawsko-pomorskie', 'lubelskie', 'lubuskie', 'łódzkie',
+  'małopolskie', 'mazowieckie', 'opolskie', 'podkarpackie', 'podlaskie',
+  'pomorskie', 'śląskie', 'świętokrzyskie', 'warmińsko-mazurskie',
+  'wielkopolskie', 'zachodniopomorskie',
+];
 const STATUSES = ['open', 'in_progress', 'closed'];
 
 const SCHEMA_STATEMENTS = [
@@ -30,6 +36,7 @@ const SCHEMA_STATEMENTS = [
     category TEXT NOT NULL,
     description TEXT NOT NULL,
     town TEXT NOT NULL,
+    region TEXT,
     budget_min INTEGER,
     budget_max INTEGER,
     deadline TEXT NOT NULL,
@@ -57,6 +64,7 @@ const SCHEMA_STATEMENTS = [
     category TEXT NOT NULL,
     description TEXT NOT NULL,
     town TEXT NOT NULL,
+    region TEXT,
     range_km INTEGER NOT NULL DEFAULT 30,
     available_from TEXT,
     phone TEXT NOT NULL,
@@ -68,6 +76,9 @@ const SCHEMA_STATEMENTS = [
   // zarządzania mają NULL i nie da się ich kasować kodem).
   'ALTER TABLE services ADD COLUMN IF NOT EXISTS manage_salt TEXT',
   'ALTER TABLE services ADD COLUMN IF NOT EXISTS manage_hash TEXT',
+  // Migracja: województwo (region) — stare ogłoszenia mają NULL i działają dalej.
+  'ALTER TABLE jobs ADD COLUMN IF NOT EXISTS region TEXT',
+  'ALTER TABLE services ADD COLUMN IF NOT EXISTS region TEXT',
   'CREATE INDEX IF NOT EXISTS idx_jobs_deadline ON jobs(deadline)',
   'CREATE INDEX IF NOT EXISTS idx_offers_job ON offers(job_id)',
 ];
@@ -88,7 +99,7 @@ function maskPhone(phone) {
 function publicJob(row) {
   return {
     id: row.id, title: row.title, category: row.category,
-    description: row.description, town: row.town,
+    description: row.description, town: row.town, region: row.region ?? null,
     budget_min: row.budget_min, budget_max: row.budget_max,
     deadline: row.deadline, days_left: daysLeft(row.deadline),
     contact_name: row.contact_name, phone_masked: maskPhone(row.phone),
@@ -110,7 +121,7 @@ function publicOffer(row, chosenId) {
 function publicService(row) {
   return {
     id: row.id, name: row.name, category: row.category,
-    description: row.description, town: row.town, range_km: row.range_km,
+    description: row.description, town: row.town, region: row.region ?? null, range_km: row.range_km,
     available_from: row.available_from, phone_masked: maskPhone(row.phone),
     created_at: row.created_at,
   };
@@ -197,6 +208,13 @@ function reqCategory(body) {
   if (!CATEGORIES.includes(body.category)) throw new ApiError(400, 'Wybierz kategorię z listy.');
   return body.category;
 }
+function optRegion(body) {
+  const v = body.region;
+  if (v === undefined || v === null || v === '') return null;
+  if (!REGIONS.includes(v)) throw new ApiError(400, 'Wybierz województwo z listy.');
+  return v;
+}
+
 function checkHoneypot(body) {
   if (body.website) throw new ApiError(400, 'Nie udało się wysłać formularza.');
 }
@@ -287,7 +305,7 @@ export function createApp({ query }) {
       return json(200, { ok: true, database: 'postgres' });
     }
     if (method === 'GET' && path === '/api/meta') {
-      return json(200, { categories: CATEGORIES, towns: TOWNS });
+      return json(200, { categories: CATEGORIES, towns: TOWNS, regions: REGIONS });
     }
 
     await ensureSchema();
@@ -300,6 +318,7 @@ export function createApp({ query }) {
       const ph = () => '$' + (params.length + 1);
       if (q.get('category')) { where.push(`j.category = ${ph()}`); params.push(q.get('category')); }
       if (q.get('town')) { where.push(`LOWER(j.town) LIKE LOWER(${ph()})`); params.push('%' + q.get('town') + '%'); }
+      if (q.get('region')) { where.push(`j.region = ${ph()}`); params.push(q.get('region')); }
       if (q.get('q')) {
         where.push(`(LOWER(j.title) LIKE LOWER(${ph()}) OR LOWER(j.description) LIKE LOWER($${params.length + 2}))`);
         params.push('%' + q.get('q') + '%', '%' + q.get('q') + '%');
@@ -330,6 +349,7 @@ export function createApp({ query }) {
       const category = reqCategory(body);
       const description = reqString(body, 'description', 'Opis', 20, 2000);
       const town = reqString(body, 'town', 'Miejscowość', 2, 60);
+      const region = optRegion(body);
       const budgetMin = optInt(body, 'budget_min', 'Budżet od', 0, 10000000);
       const budgetMax = optInt(body, 'budget_max', 'Budżet do', 0, 10000000);
       if (budgetMin !== null && budgetMax !== null && budgetMin > budgetMax) {
@@ -341,10 +361,10 @@ export function createApp({ query }) {
       const code = generateManageCode();
       const salt = randomSalt();
       const inserted = await query(`
-        INSERT INTO jobs (title, category, description, town, budget_min, budget_max,
+        INSERT INTO jobs (title, category, description, town, region, budget_min, budget_max,
           deadline, contact_name, phone, manage_salt, manage_hash)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`, [
-        title, category, description, town, budgetMin, budgetMax,
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`, [
+        title, category, description, town, region, budgetMin, budgetMax,
         deadline, contactName, phone, salt, await hashCode(code, salt)]);
       const job = await getJob(inserted[0].id);
       return json(201, { job: publicJob({ ...job, offers_count: 0 }), manage_code: code });
@@ -456,6 +476,7 @@ export function createApp({ query }) {
       const ph = () => '$' + (params.length + 1);
       if (q.get('category')) { where.push(`category = ${ph()}`); params.push(q.get('category')); }
       if (q.get('town')) { where.push(`LOWER(town) LIKE LOWER(${ph()})`); params.push('%' + q.get('town') + '%'); }
+      if (q.get('region')) { where.push(`region = ${ph()}`); params.push(q.get('region')); }
       const rows = await query(
         `SELECT * FROM services ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT 200`,
         params);
@@ -470,6 +491,7 @@ export function createApp({ query }) {
       const category = reqCategory(body);
       const description = reqString(body, 'description', 'Opis usług', 10, 1000);
       const town = reqString(body, 'town', 'Miejscowość', 2, 60);
+      const region = optRegion(body);
       const rangeKm = optInt(body, 'range_km', 'Zasięg dojazdu (km)', 1, 200) ?? 30;
       const availableFrom = body.available_from
         ? reqDate(body, 'available_from', 'Wolny termin', { allowPast: true }) : null;
@@ -477,9 +499,9 @@ export function createApp({ query }) {
       const code = generateManageCode();
       const salt = randomSalt();
       const inserted = await query(`
-        INSERT INTO services (name, category, description, town, range_km, available_from, phone, manage_salt, manage_hash)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-        [name, category, description, town, rangeKm, availableFrom, phone, salt, await hashCode(code, salt)]);
+        INSERT INTO services (name, category, description, town, region, range_km, available_from, phone, manage_salt, manage_hash)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+        [name, category, description, town, region, rangeKm, availableFrom, phone, salt, await hashCode(code, salt)]);
       const row = (await query('SELECT * FROM services WHERE id = $1', [inserted[0].id]))[0];
       return json(201, { service: publicService(row), manage_code: code });
     }
