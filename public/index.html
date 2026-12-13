@@ -126,6 +126,9 @@
       <label>Twoje imię *<input name="contact_name" required minlength="2" maxlength="60"></label>
       <label>Telefon *<input name="phone" required inputmode="tel" placeholder="np. 600 100 200"></label>
       <p class="hint">Telefon nie jest widoczny publicznie wprost — pokaże się dopiero po kliknięciu „Pokaż telefon”.</p>
+      <label>Zdjęcia (do 3, opcjonalnie)<input type="file" class="photo-input" accept="image/*" multiple></label>
+      <div class="photo-preview"></div>
+      <p class="hint">Zdjęcia zostaną automatycznie zmniejszone. Dodawaj tylko zdjęcia, do których masz prawa; nie wrzucaj zdjęć osób bez ich zgody.</p>
       <input name="website" class="honeypot" tabindex="-1" autocomplete="off" aria-hidden="true">
       <label class="check accept"><input name="accept_terms" type="checkbox" required> <span>Akceptuję <a href="/regulamin" target="_blank" rel="noopener">regulamin</a> i <a href="/prywatnosc" target="_blank" rel="noopener">politykę prywatności</a> *</span></label>
       <button class="primary" type="submit">Opublikuj zlecenie</button>
@@ -161,6 +164,9 @@
       <label>Zasięg dojazdu (km)<input name="range_km" type="number" min="1" max="200" value="30"></label>
       <label>Wolny termin od<input name="available_from" type="date"></label>
       <label>Telefon *<input name="phone" required inputmode="tel" placeholder="np. 600 100 200"></label>
+      <label>Zdjęcia (do 3, opcjonalnie)<input type="file" class="photo-input" accept="image/*" multiple></label>
+      <div class="photo-preview"></div>
+      <p class="hint">Zdjęcia zostaną automatycznie zmniejszone. Dodawaj tylko zdjęcia, do których masz prawa; nie wrzucaj zdjęć osób bez ich zgody.</p>
       <input name="website" class="honeypot" tabindex="-1" autocomplete="off" aria-hidden="true">
       <label class="check accept"><input name="accept_terms" type="checkbox" required> <span>Akceptuję <a href="/regulamin" target="_blank" rel="noopener">regulamin</a> i <a href="/prywatnosc" target="_blank" rel="noopener">politykę prywatności</a> *</span></label>
       <button class="primary" type="submit">Opublikuj usługę</button>

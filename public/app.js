@@ -52,6 +52,83 @@ function budgetText(job) {
 }
 const STATUS_LABEL = { open: 'Otwarte', in_progress: 'W realizacji', closed: 'Zamknięte' };
 
+// Zdjęcia: wybierane w formularzu, skalowane canvasem do max 800 px
+// i kompresowane JPEG (jakość ok. 0,7), wysyłane jako data URL base64.
+const photoState = { 'job-form': [], 'service-form': [] };
+function shrinkPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let maxSide = 800;
+      let quality = 0.7;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        // ok. 400 KB po dekodowaniu base64; zwykle wystarcza pierwsza próba
+        if (dataUrl.length < 520000) return resolve(dataUrl);
+        maxSide = Math.round(maxSide * 0.75);
+        quality = Math.max(0.45, quality - 0.12);
+      }
+      reject(new Error('Zdjęcie jest za duże. Wybierz mniejsze zdjęcie.'));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Nie udało się wczytać zdjęcia.')); };
+    img.src = url;
+  });
+}
+function renderPhotoPreview(form) {
+  const box = form.querySelector('.photo-preview');
+  const photos = photoState[form.id];
+  box.innerHTML = photos.map((src, i) => `
+    <div class="photo-thumb">
+      <img src="${src}" alt="Zdjęcie ${i + 1}">
+      <button type="button" data-remove="${i}" aria-label="Usuń zdjęcie ${i + 1}">×</button>
+    </div>`).join('');
+  box.querySelectorAll('[data-remove]').forEach((btn) => btn.addEventListener('click', () => {
+    photos.splice(Number(btn.dataset.remove), 1);
+    renderPhotoPreview(form);
+  }));
+}
+function setupPhotoPicker(form) {
+  const input = form.querySelector('.photo-input');
+  if (!input) return;
+  input.addEventListener('change', async () => {
+    const photos = photoState[form.id];
+    const files = [...input.files].slice(0, 3 - photos.length);
+    if (input.files.length > files.length) alert('Możesz dodać maksymalnie 3 zdjęcia.');
+    for (const file of files) {
+      try { photos.push(await shrinkPhoto(file)); }
+      catch (err) { alert(err.message); }
+    }
+    input.value = '';
+    renderPhotoPreview(form);
+  });
+}
+function clearPhotos(form) {
+  photoState[form.id] = [];
+  renderPhotoPreview(form);
+}
+function cardPhoto(item, alt) {
+  return item.photos && item.photos[0]
+    ? `<img class="card-photo" src="${item.photos[0]}" alt="${esc(alt)}" loading="lazy">` : '';
+}
+function starsText(rating) {
+  const full = Math.round(rating);
+  return '★'.repeat(full) + '☆'.repeat(5 - full);
+}
+function ratingLine(s) {
+  if (!s.reviews_count) return '<p class="rating"><span class="none">Brak opinii</span></p>';
+  const avg = s.rating_avg.toLocaleString('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const noun = s.reviews_count === 1 ? 'opinia' : (s.reviews_count < 5 ? 'opinie' : 'opinii');
+  return `<p class="rating"><span class="stars">${starsText(s.rating_avg)}</span> ${avg} · ${s.reviews_count} ${noun}</p>`;
+}
+
+
 async function loadJobs() {
   const params = new URLSearchParams();
   if ($('#f-q').value.trim()) params.set('q', $('#f-q').value.trim());
@@ -64,6 +141,7 @@ async function loadJobs() {
   $('#jobs-empty').hidden = jobs.length > 0;
   $('#jobs-list').innerHTML = jobs.map((job) => `
     <article class="job" data-id="${job.id}" tabindex="0">
+      ${cardPhoto(job, 'Zdjęcie zlecenia: ' + job.title)}
       <h3>${esc(job.title)}</h3>
       <div class="meta">
         <span class="chip">${esc(job.category)}</span>
@@ -91,6 +169,7 @@ async function loadJob(id) {
   $('#job-detail').innerHTML = `
     <article class="job" style="cursor:default">
       <h3>${esc(job.title)}</h3>
+      ${job.photos && job.photos.length ? `<div class="gallery">${job.photos.map((src, i) => `<img src="${src}" alt="Zdjęcie ${i + 1} zlecenia">`).join('')}</div>` : ''}
       <div class="meta">
         <span class="chip">${esc(job.category)}</span>
         <span class="chip">📍 ${esc(job.town)}</span>
@@ -169,6 +248,7 @@ $('#job-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const form = e.target;
   const data = formData(form);
+  if (photoState['job-form'].length) data.photos = [...photoState['job-form']];
   ['budget_min', 'budget_max'].forEach((k) => { if (data[k] === '') delete data[k]; else data[k] = Number(data[k]); });
   try {
     const { job, manage_code } = await api('/api/jobs', { method: 'POST', body: JSON.stringify(data) });
@@ -178,6 +258,7 @@ $('#job-form').addEventListener('submit', async (e) => {
     $('#goto-job').onclick = () => { location.hash = 'job/' + job.id; };
     form.querySelectorAll('input,textarea').forEach((i) => { if (i.name === 'website') return; if (i.type === 'checkbox') i.checked = false; else i.value = ''; });
     form.querySelector('[name=region]').value = '';
+    clearPhotos(form);
   } catch (err) { setMsg(form, err.message, false); }
 });
 
@@ -230,7 +311,9 @@ async function loadServices() {
   $('#services-empty').hidden = services.length > 0;
   $('#services-list').innerHTML = services.map((s) => `
     <article class="service">
+      ${cardPhoto(s, 'Zdjęcie fachowca: ' + s.name)}
       <h3>${esc(s.name)}</h3>
+      ${ratingLine(s)}
       <div class="meta">
         <span class="chip">${esc(s.category)}</span>
         <span class="chip">📍 ${esc(s.town)} · dojazd do ${s.range_km} km</span>
@@ -241,8 +324,10 @@ async function loadServices() {
       <p class="desc">${esc(s.description)}</p>
       <div class="row">
         <button type="button" class="phone-btn reveal-service" data-id="${s.id}">Pokaż telefon</button>
+        <button type="button" class="reviews-service" data-id="${s.id}">Opinie${s.reviews_count ? ` (${s.reviews_count})` : ''}</button>
         <button type="button" class="delete-service" data-id="${s.id}">Usuń ogłoszenie</button>
       </div>
+      <div class="reviews-box" id="reviews-${s.id}" hidden></div>
     </article>`).join('');
   document.querySelectorAll('.reveal-service').forEach((btn) => btn.addEventListener('click', async () => {
     try {
@@ -261,6 +346,67 @@ async function loadServices() {
       await loadServices();
     } catch (err) { alert(err.message); }
   }));
+  document.querySelectorAll('.reviews-service').forEach((btn) => btn.addEventListener('click', () => {
+    toggleReviews(Number(btn.dataset.id)).catch((err) => alert(err.message));
+  }));
+}
+
+async function toggleReviews(serviceId) {
+  const box = $('#reviews-' + serviceId);
+  if (!box.hidden) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = '<p class="hint">Wczytuję opinie…</p>';
+  const { reviews } = await api(`/api/services/${serviceId}/reviews`);
+  const list = reviews.length
+    ? reviews.map((r) => `
+      <div class="review">
+        <p><span class="stars">${starsText(r.rating)}</span> <strong>${esc(r.author_name)}</strong></p>
+        ${r.comment ? `<p>${esc(r.comment)}</p>` : ''}
+      </div>`).join('')
+    : '<p class="hint">Brak opinii. Bądź pierwszy po wykonanej pracy.</p>';
+  box.innerHTML = `
+    ${list}
+    <form class="review-form" data-service="${serviceId}">
+      <h4>Dodaj opinię</h4>
+      <p class="hint">Opinię wystaw po wykonanej pracy.</p>
+      <label>Twoje imię *<input name="author_name" required minlength="2" maxlength="60"></label>
+      <div>
+        <span>Ocena *</span>
+        <div class="star-picker" role="radiogroup" aria-label="Ocena od 1 do 5 gwiazdek">
+          ${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-stars="${n}" aria-label="${n} gwiazdek">★</button>`).join('')}
+        </div>
+      </div>
+      <label>Opinia (maks. 50 słów)<textarea name="comment" rows="3" maxlength="500" placeholder="Krótko: jak poszła praca?"></textarea></label>
+      <p class="hint word-count">0 / 50 słów</p>
+      <input name="website" class="honeypot" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <label class="check accept"><input name="accept_terms" type="checkbox" required> <span>Akceptuję <a href="/regulamin" target="_blank" rel="noopener">regulamin</a> i <a href="/prywatnosc" target="_blank" rel="noopener">politykę prywatności</a> *</span></label>
+      <button class="primary" type="submit">Wyślij opinię</button>
+      <p class="form-msg" role="status"></p>
+    </form>`;
+  const form = box.querySelector('.review-form');
+  let rating = 0;
+  form.querySelectorAll('.star-picker button').forEach((btn) => btn.addEventListener('click', () => {
+    rating = Number(btn.dataset.stars);
+    form.querySelectorAll('.star-picker button').forEach((b) => {
+      b.classList.toggle('on', Number(b.dataset.stars) <= rating);
+    });
+  }));
+  const commentInput = form.querySelector('[name=comment]');
+  commentInput.addEventListener('input', () => {
+    const words = commentInput.value.trim() ? commentInput.value.trim().split(/\s+/).length : 0;
+    form.querySelector('.word-count').textContent = `${words} / 50 słów`;
+  });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!rating) { setMsg(form, 'Wybierz ocenę od 1 do 5 gwiazdek.', false); return; }
+    const data = formData(form);
+    data.rating = rating;
+    try {
+      await api(`/api/services/${serviceId}/reviews`, { method: 'POST', body: JSON.stringify(data) });
+      await loadServices();
+      await toggleReviews(serviceId);
+    } catch (err) { setMsg(form, err.message, false); }
+  });
 }
 $('#s-category').addEventListener('change', () => loadServices().catch(() => {}));
 $('#s-town').addEventListener('input', () => loadServices().catch(() => {}));
@@ -269,11 +415,13 @@ $('#service-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const form = e.target;
   const data = formData(form);
+  if (photoState['service-form'].length) data.photos = [...photoState['service-form']];
   data.range_km = data.range_km === '' ? 30 : Number(data.range_km);
   if (!data.available_from) delete data.available_from;
   try {
     const { manage_code } = await api('/api/services', { method: 'POST', body: JSON.stringify(data) });
     form.reset();
+    clearPhotos(form);
     setMsg(form, 'Usługa opublikowana! Zobaczysz ją w zakładce Fachowcy.', true);
     $('#service-manage-code').textContent = manage_code;
     $('#service-code-box').hidden = false;
@@ -310,6 +458,9 @@ function route() {
   if (m) loadJob(Number(m[1])).catch((err) => alert(err.message));
 }
 window.addEventListener('hashchange', route);
+
+setupPhotoPicker($('#job-form'));
+setupPhotoPicker($('#service-form'));
 
 (async function init() {
   const today = new Date().toISOString().slice(0, 10);
