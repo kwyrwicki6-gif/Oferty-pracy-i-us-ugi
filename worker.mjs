@@ -15,7 +15,7 @@ import { neon } from '@neondatabase/serverless';
 
 const CATEGORIES = [
   'Łazienka', 'Kuchnia', 'Pokój / malowanie', 'Garaż / budowa', 'Dach',
-  'Hydraulika', 'Elektryka', 'Glazura i panele', 'Mechanika samochodowa', 'Inne',
+  'Hydraulika', 'Elektryka', 'Glazura i panele', 'Mechanika samochodowa', 'Edyta', 'Inne',
 ];
 const TOWNS = [
   'Szczecinek', 'Borne Sulinowo', 'Barwice', 'Biały Bór', 'Grzmiąca',
