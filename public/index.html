@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Oferty pracy i usługi — Szczecinek i okolice</title>
-<meta name="description" content="Lokalne zlecenia remontowe i budowlane ze Szczecinka i okolic do 30 km. Klienci dodają zlecenia z terminem, fachowcy składają oferty.">
+<title>Oferty pracy i usługi</title>
+<meta name="description" content="Ogólnopolska tablica zleceń remontowych i budowlanych. Klienci dodają zlecenia z terminem, fachowcy składają oferty. Wybierz województwo na mapie Polski.">
 <link rel="stylesheet" href="/styles.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔨</text></svg>">
 </head>
@@ -26,6 +26,39 @@
 <main class="wrap">
   <!-- LISTA ZLECEŃ -->
   <section id="view-jobs" class="view">
+    <div class="card map-card">
+      <h2>Wybierz województwo</h2>
+      <div class="map-layout">
+        <svg id="poland-map" viewBox="0 0 400 345" role="group" aria-label="Mapa Polski z województwami">
+          <g class="region" data-region="zachodniopomorskie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo zachodniopomorskie"><title>Województwo zachodniopomorskie</title><polygon points="20,80 50,30 110,20 130,45 105,95 40,105"></polygon><text x="72" y="57" text-anchor="middle"><tspan x="72" dy="0">zachodnio-</tspan><tspan x="72" dy="11">pomorskie</tspan></text></g>
+          <g class="region" data-region="pomorskie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo pomorskie"><title>Województwo pomorskie</title><polygon points="110,20 195,15 205,80 165,90 105,95 130,45"></polygon><text x="158" y="55" text-anchor="middle">pomorskie</text></g>
+          <g class="region" data-region="warmińsko-mazurskie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo warmińsko-mazurskie"><title>Województwo warmińsko-mazurskie</title><polygon points="195,15 290,25 295,90 235,95 205,80"></polygon><text x="250" y="50" text-anchor="middle"><tspan x="250" dy="0">warmińsko-</tspan><tspan x="250" dy="11">mazurskie</tspan></text></g>
+          <g class="region" data-region="podlaskie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo podlaskie"><title>Województwo podlaskie</title><polygon points="290,25 340,45 360,70 385,140 330,150 295,90"></polygon><text x="338" y="95" text-anchor="middle">podlaskie</text></g>
+          <g class="region" data-region="lubuskie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo lubuskie"><title>Województwo lubuskie</title><polygon points="40,105 105,95 95,140 85,180 40,200 15,155"></polygon><text x="58" y="148" text-anchor="middle">lubuskie</text></g>
+          <g class="region" data-region="wielkopolskie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo wielkopolskie"><title>Województwo wielkopolskie</title><polygon points="105,95 165,90 180,150 185,210 130,205 85,180 95,140"></polygon><text x="135" y="150" text-anchor="middle">wielkopolskie</text></g>
+          <g class="region" data-region="kujawsko-pomorskie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo kujawsko-pomorskie"><title>Województwo kujawsko-pomorskie</title><polygon points="165,90 205,80 235,95 235,135 180,150"></polygon><text x="202" y="113" text-anchor="middle"><tspan x="202" dy="0">kujawsko-</tspan><tspan x="202" dy="11">pomorskie</tspan></text></g>
+          <g class="region" data-region="mazowieckie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo mazowieckie"><title>Województwo mazowieckie</title><polygon points="235,95 295,90 330,150 320,205 260,200 235,135"></polygon><text x="282" y="150" text-anchor="middle">mazowieckie</text></g>
+          <g class="region" data-region="lubelskie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo lubelskie"><title>Województwo lubelskie</title><polygon points="330,150 385,140 375,230 360,260 335,250 320,205"></polygon><text x="352" y="200" text-anchor="middle">lubelskie</text></g>
+          <g class="region" data-region="dolnośląskie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo dolnośląskie"><title>Województwo dolnośląskie</title><polygon points="85,180 130,205 140,255 95,275 40,240 40,200"></polygon><text x="88" y="228" text-anchor="middle">dolnośląskie</text></g>
+          <g class="region" data-region="opolskie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo opolskie"><title>Województwo opolskie</title><polygon points="130,205 185,210 170,260 140,255"></polygon><text x="158" y="235" text-anchor="middle">opolskie</text></g>
+          <g class="region" data-region="łódzkie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo łódzkie"><title>Województwo łódzkie</title><polygon points="180,150 235,135 260,200 235,240 185,210"></polygon><text x="215" y="192" text-anchor="middle">łódzkie</text></g>
+          <g class="region" data-region="świętokrzyskie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo świętokrzyskie"><title>Województwo świętokrzyskie</title><polygon points="260,200 320,205 295,260 235,240"></polygon><text x="278" y="223" text-anchor="middle"><tspan x="278" dy="0">święto-</tspan><tspan x="278" dy="11">krzyskie</tspan></text></g>
+          <g class="region" data-region="śląskie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo śląskie"><title>Województwo śląskie</title><polygon points="185,210 235,240 230,285 185,305 165,305 170,260"></polygon><text x="198" y="268" text-anchor="middle">śląskie</text></g>
+          <g class="region" data-region="małopolskie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo małopolskie"><title>Województwo małopolskie</title><polygon points="235,240 295,260 300,330 230,315 230,285"></polygon><text x="262" y="292" text-anchor="middle">małopolskie</text></g>
+          <g class="region" data-region="podkarpackie" role="button" tabindex="0" aria-pressed="false" aria-label="Województwo podkarpackie"><title>Województwo podkarpackie</title><polygon points="295,260 335,250 360,260 360,310 300,330"></polygon><text x="330" y="292" text-anchor="middle">podkarpackie</text></g>
+        </svg>
+        <div class="map-controls">
+          <label>Województwo
+            <select id="region-filter" aria-label="Województwo">
+              <option value="">Cała Polska</option>
+            </select>
+          </label>
+          <button type="button" id="region-clear">Cała Polska</button>
+          <p id="region-status" class="hint" role="status">Pokazuję ogłoszenia z całej Polski.</p>
+          <p class="hint">Kliknij województwo na mapie albo wybierz je z listy. Filtr działa dla zleceń i fachowców.</p>
+        </div>
+      </div>
+    </div>
     <div class="filters card">
       <input id="f-q" type="search" placeholder="Szukaj, np. łazienka, dach…" aria-label="Szukaj">
       <select id="f-category" aria-label="Kategoria"><option value="">Wszystkie kategorie</option></select>
@@ -82,8 +115,9 @@
       <label>Tytuł *<input name="title" required minlength="5" maxlength="90" placeholder="np. Remont łazienki 4 m²"></label>
       <label>Kategoria *<select name="category" required></select></label>
       <label>Opis *<textarea name="description" required minlength="20" maxlength="2000" rows="5" placeholder="Zakres prac, metraż, materiały po czyjej stronie…"></textarea></label>
-      <label>Miejscowość *<input name="town" required minlength="2" maxlength="60" list="towns" placeholder="np. Szczecinek"></label>
+      <label>Miejscowość *<input name="town" required minlength="2" maxlength="60" list="towns" placeholder="np. Warszawa"></label>
       <datalist id="towns"></datalist>
+      <label>Województwo *<select name="region" required><option value="">Wybierz województwo</option></select></label>
       <div class="row">
         <label>Budżet od (zł)<input name="budget_min" type="number" min="0" max="10000000" step="50"></label>
         <label>Budżet do (zł)<input name="budget_max" type="number" min="0" max="10000000" step="50"></label>
@@ -123,6 +157,7 @@
       <label>Kategoria *<select name="category" required></select></label>
       <label>Opis usług *<textarea name="description" required minlength="10" maxlength="1000" rows="4" placeholder="Co robisz, doświadczenie…"></textarea></label>
       <label>Miejscowość *<input name="town" required minlength="2" maxlength="60" list="towns"></label>
+      <label>Województwo *<select name="region" required><option value="">Wybierz województwo</option></select></label>
       <label>Zasięg dojazdu (km)<input name="range_km" type="number" min="1" max="200" value="30"></label>
       <label>Wolny termin od<input name="available_from" type="date"></label>
       <label>Telefon *<input name="phone" required inputmode="tel" placeholder="np. 600 100 200"></label>
@@ -140,7 +175,7 @@
 </main>
 
 <footer class="wrap foot">
-  <p>Oferty pracy i usługi — Szczecinek i okolice. Zlecenia i oferty dodają użytkownicy; zawsze ustal zakres i cenę przed rozpoczęciem prac.</p>
+  <p>Oferty pracy i usługi. Zlecenia i oferty dodają użytkownicy; zawsze ustal zakres i cenę przed rozpoczęciem prac.</p>
   <p><a href="/regulamin">Regulamin</a> | <a href="/prywatnosc">Polityka prywatności</a></p>
 </footer>
 

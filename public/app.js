@@ -4,6 +4,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let currentJobId = null;
+let selectedRegion = '';
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
@@ -56,6 +57,7 @@ async function loadJobs() {
   if ($('#f-q').value.trim()) params.set('q', $('#f-q').value.trim());
   if ($('#f-category').value) params.set('category', $('#f-category').value);
   if ($('#f-town').value.trim()) params.set('town', $('#f-town').value.trim());
+  if (selectedRegion) params.set('region', selectedRegion);
   params.set('sort', $('#f-sort').value);
   if ($('#f-hide-expired').checked) params.set('hide_expired', '1');
   const { jobs } = await api('/api/jobs?' + params);
@@ -66,6 +68,7 @@ async function loadJobs() {
       <div class="meta">
         <span class="chip">${esc(job.category)}</span>
         <span class="chip">📍 ${esc(job.town)}</span>
+        ${job.region ? `<span class="chip">woj. ${esc(job.region)}</span>` : ''}
         ${deadlineChip(job)}
         <span class="chip status-${job.status}">${STATUS_LABEL[job.status]}</span>
         <span class="chip">Ofert: ${job.offers_count}</span>
@@ -91,6 +94,7 @@ async function loadJob(id) {
       <div class="meta">
         <span class="chip">${esc(job.category)}</span>
         <span class="chip">📍 ${esc(job.town)}</span>
+        ${job.region ? `<span class="chip">woj. ${esc(job.region)}</span>` : ''}
         ${deadlineChip(job)}
         <span class="chip status-${job.status}">${STATUS_LABEL[job.status]}</span>
       </div>
@@ -173,6 +177,7 @@ $('#job-form').addEventListener('submit', async (e) => {
     $('#manage-code-box').hidden = false;
     $('#goto-job').onclick = () => { location.hash = 'job/' + job.id; };
     form.querySelectorAll('input,textarea').forEach((i) => { if (i.name === 'website') return; if (i.type === 'checkbox') i.checked = false; else i.value = ''; });
+    form.querySelector('[name=region]').value = '';
   } catch (err) { setMsg(form, err.message, false); }
 });
 
@@ -220,6 +225,7 @@ async function loadServices() {
   const params = new URLSearchParams();
   if ($('#s-category').value) params.set('category', $('#s-category').value);
   if ($('#s-town').value.trim()) params.set('town', $('#s-town').value.trim());
+  if (selectedRegion) params.set('region', selectedRegion);
   const { services } = await api('/api/services?' + params);
   $('#services-empty').hidden = services.length > 0;
   $('#services-list').innerHTML = services.map((s) => `
@@ -228,6 +234,7 @@ async function loadServices() {
       <div class="meta">
         <span class="chip">${esc(s.category)}</span>
         <span class="chip">📍 ${esc(s.town)} · dojazd do ${s.range_km} km</span>
+        ${s.region ? `<span class="chip">woj. ${esc(s.region)}</span>` : ''}
         ${s.available_from ? `<span class="chip deadline-ok">Wolny termin od ${esc(fmtDate(s.available_from))}</span>` : ''}
         <span class="chip">Telefon: ${esc(s.phone_masked)}</span>
       </div>
@@ -273,6 +280,31 @@ $('#service-form').addEventListener('submit', async (e) => {
   } catch (err) { setMsg(form, err.message, false); }
 });
 
+function setRegion(region) {
+  selectedRegion = region || '';
+  document.querySelectorAll('#poland-map .region').forEach((el) => {
+    const active = el.dataset.region === selectedRegion;
+    el.classList.toggle('selected', active);
+    el.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  const sel = $('#region-filter');
+  if (sel) sel.value = selectedRegion;
+  $('#region-status').textContent = selectedRegion
+    ? `Pokazuję ogłoszenia: województwo ${selectedRegion}.`
+    : 'Pokazuję ogłoszenia z całej Polski.';
+  loadJobs().catch(() => {});
+  loadServices().catch(() => {});
+}
+document.querySelectorAll('#poland-map .region').forEach((el) => {
+  const toggle = () => setRegion(el.dataset.region === selectedRegion ? '' : el.dataset.region);
+  el.addEventListener('click', toggle);
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+  });
+});
+$('#region-filter').addEventListener('change', (e) => setRegion(e.target.value));
+$('#region-clear').addEventListener('click', () => setRegion(''));
+
 function route() {
   const m = location.hash.match(/^#job\/(\d+)$/);
   if (m) loadJob(Number(m[1])).catch((err) => alert(err.message));
@@ -292,6 +324,11 @@ window.addEventListener('hashchange', route);
   fill(document.querySelector('#job-form [name=category]'), false);
   fill(document.querySelector('#service-form [name=category]'), false);
   $('#towns').innerHTML = meta.towns.map((t) => `<option value="${esc(t)}">`).join('');
+  const regionOptions = (meta.regions || []).map((r) => `<option value="${esc(r)}">${esc(r)}</option>`).join('');
+  $('#region-filter').innerHTML = '<option value="">Cała Polska</option>' + regionOptions;
+  document.querySelectorAll('[name=region]').forEach((sel) => {
+    sel.innerHTML = '<option value="">Wybierz województwo</option>' + regionOptions;
+  });
   await loadJobs();
   route();
 })().catch((err) => console.error(err));

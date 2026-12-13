@@ -64,3 +64,16 @@ button.primary:hover{background:var(--accent-dark)}
 .doc ul{margin:6px 0;padding-left:20px}
 .doc a{color:var(--accent-dark)}
 .foot a{color:var(--accent-dark)}
+
+.map-card h2{margin:0 0 10px;font-size:1.1rem}
+.map-layout{display:grid;gap:14px}
+@media(min-width:640px){.map-layout{grid-template-columns:minmax(0,1.6fr) minmax(180px,1fr);align-items:start}}
+#poland-map{width:100%;height:auto;display:block}
+#poland-map .region{cursor:pointer;outline:none}
+#poland-map .region polygon{fill:#dbe7f0;stroke:#fff;stroke-width:2;transition:fill .15s}
+#poland-map .region text{font-size:10.5px;fill:#33424f;pointer-events:none;font-weight:600}
+#poland-map .region:hover polygon,#poland-map .region:focus polygon{fill:#f6c79b}
+#poland-map .region.selected polygon{fill:var(--accent)}
+#poland-map .region.selected text{fill:#fff}
+.map-controls{display:grid;gap:10px}
+.map-controls select,.map-controls button{min-height:52px;font-size:1.05rem}
